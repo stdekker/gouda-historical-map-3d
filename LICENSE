@@ -1,0 +1,38 @@
+Gouda Historical Map 3D
+Copyright (c) 2026 Stijn Dekker
+https://github.com/stdekker/gouda-historical-map-3d
+
+These terms cover the project's original work, including earlier versions
+released by Stijn Dekker. Each license applies to a different part of the
+project.
+
+Software
+
+The source code, including the viewer, editor, scripts, tests, HTML and CSS,
+is licensed under the PolyForm Noncommercial License 1.0.0.
+See LICENSES/PolyForm-Noncommercial-1.0.0.txt or
+https://polyformproject.org/licenses/noncommercial/1.0.0
+
+Required Notice: Copyright (c) 2026 Stijn Dekker, Gouda Historical Map 3D
+
+Creative work and data
+
+The original historical reconstruction, scene data, Blender models, exported
+3D assets, artwork, textures and documentation are licensed under Creative
+Commons Attribution-NonCommercial-ShareAlike 4.0 International.
+See LICENSES/CC-BY-NC-SA-4.0.txt or
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+When sharing, credit Stijn Dekker and other credited creators, link to the
+project and license, and indicate any changes. Share adaptations under
+the same license or a compatible license as permitted by its terms.
+
+Other material and permissions
+
+Third-party dependencies, historical sources and reference images retain
+their own terms. No rights are claimed in public-domain material, including
+Blaeu's historical map, or in historical facts. The licenses above apply
+only to rights the respective contributors hold.
+
+For commercial use outside these grants, contact the relevant rights
+holders. Requests for Stijn Dekker can be made through the project repository.

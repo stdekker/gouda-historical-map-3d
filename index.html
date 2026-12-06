@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gouda ca. 1650</title>
+  <link rel="stylesheet" href="src/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "polygon-clipping": "https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/+esm"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <aside class="panel">
+    <h1>Gouda <span>ca. 1650</span></h1>
+    <p class="source">After Joan Blaeu's town plan. Placeholder geometry.</p>
+    <fieldset>
+      <legend>Layers</legend>
+      <label><input type="checkbox" data-layer="map" checked> Historic map</label>
+      <label><input type="checkbox" data-layer="terrain" checked> Water &amp; terrain</label>
+      <label><input type="checkbox" data-layer="water" checked> Water</label>
+      <label><input type="checkbox" data-layer="houses" checked> Houses</label>
+      <label><input type="checkbox" data-layer="landmarks" checked> Landmarks</label>
+      <label><input type="checkbox" data-layer="walls" checked> City wall</label>
+      <label><input type="checkbox" data-layer="roads" checked> Roads</label>
+      <label><input type="checkbox" data-layer="bridges" checked> Bridges</label>
+      <label><input type="checkbox" data-layer="trees" checked> Trees</label>
+      <label><input type="checkbox" data-layer="labels" checked> Labels</label>
+      <label><input type="checkbox" data-debug> Debug</label>
+    </fieldset>
+    <fieldset>
+      <legend>Go to</legend>
+      <div class="places"></div>
+    </fieldset>
+    <button type="button" class="edit-toggle" data-edit>Edit scene</button>
+    <p class="status">Loading…</p>
+  </aside>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

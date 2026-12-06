@@ -1,0 +1,5 @@
+.work/
+public/data/history/
+__pycache__/
+*.blend1
+*.tmp
