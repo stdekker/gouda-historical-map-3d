@@ -3,12 +3,14 @@
 //
 // Order of precedence: fixed obstacles (city wall and towers, roads, bridge
 // landings, landmark zones), then the house rows in scene order, then the
-// analysis' infill houses that still fit, then the trees that still fit.
+// analysis' infill houses that still fit and are not in a garden, then the
+// trees: the gardens' own fruit trees, and the analysis' trees outside gardens.
 
 import {
-  Footprints, SegmentIndex, box, segmentBox, boxSamples, packRow, placeHouse, polylineLength, segmentsOf,
+  Footprints, SegmentIndex, box, segmentBox, boxSamples, packRow, placeHouse, polylineLength, segmentsOf, pointInPolygon,
 } from './geometry.js';
 import { FLOATING } from './model.js';
+import { gardenPlots, ringBounds } from './gardens.js';
 
 export const WATER_MARGIN = 2.5;   // quay strip kept free of houses along all water (m)
 const TOWER_HALF = 4.5;
@@ -101,19 +103,27 @@ export function placeAll(scene, layout) {
     houses.push(...res.houses);
     count(res.rejects);
   }
+  // gardens keep the infill houses and the map's trees out (house rows win)
+  const gardens = (scene.gardens || []).filter((g) => g.polygon.length >= 3).map((g) => ({ g, b: ringBounds(g.polygon) }));
+  const inGarden = (x, z) => gardens.some(({ g, b }) =>
+    x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInPolygon(x, z, g.polygon));
+  const infillBlocked = (b) => isBlocked(b) || (boxSamples(b, 0.3).some(([x, z]) => inGarden(x, z)) ? 'garden' : null);
+
   if (scene.infill?.enabled !== false) {
     for (const [x, z, rot, variant, hs, sx = 1, sz = 1, src = -1] of layout.houses) {
       if (src !== -1) continue;
-      const res = placeHouse(fp, isBlocked, x, z, -rot, variant, sx, sz, hs, -1);
+      const res = placeHouse(fp, infillBlocked, x, z, -rot, variant, sx, sz, hs, -1);
       if (Array.isArray(res)) houses.push(res);
       else count({ [`infill ${res}`]: 1 });
     }
   }
 
-  const trees = layout.trees.filter(([x, z, s]) => {
-    const b = box(x, z, 0, 1.2 * s, 1.2 * s);
-    return !fp.hit(b) && !water.contains(x, z, 1.0) && x > x0 && x < x1 && z > z0 && z < z1;
-  });
+  const treeFits = ([x, z, s]) => !fp.hit(box(x, z, 0, 1.2 * s, 1.2 * s)) && !water.contains(x, z, 1.0)
+    && x > x0 && x < x1 && z > z0 && z < z1;
+  const trees = [
+    ...gardens.flatMap(({ g }) => gardenPlots(g).trees).filter(treeFits),
+    ...layout.trees.filter((t) => !inGarden(t[0], t[1]) && treeFits(t)),
+  ];
 
   return { houses, trees, towers, rejects, fp, water, zones };
 }

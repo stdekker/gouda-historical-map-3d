@@ -7,9 +7,9 @@ Each house: ridge along +X, street gable (door + windows) at the +X end.
 
 #          depth (X)  width (Y)  wall_h  roof_h
 HOUSES = {
-    'house_a': (9.0, 6.0, 7.0, 5.0),
-    'house_b': (10.0, 6.5, 9.5, 5.5),
-    'house_c': (8.0, 7.5, 5.5, 4.5),
+    'house_a': (9.0, 6.0, 4.0, 5.0),
+    'house_b': (10.0, 6.5, 7.0, 5.5),
+    'house_c': (8.0, 7.5, 3.8, 4.6),
 }
 VARIANTS = list(HOUSES)          # index in layout.json -> asset name
 ROOF_OVERHANG = 0.35             # roof sticks out this far at the sides, half at the gables

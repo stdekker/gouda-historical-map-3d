@@ -9,9 +9,10 @@
 // map analysis (layout.json), so the scene starts out as analysed.
 
 import { QUAY, footprint, rng } from './geometry.js';
+import { normWind, WIND_DEFAULT } from './wind.js';
 
 export const VERSION = 1;
-export const KINDS = ['walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks'];
+export const KINDS = ['walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks', 'gardens'];
 
 export const DEFAULTS = {
   walls: { points: [], closed: true, height: 6, thickness: 2.2, towerSpacing: 110 },
@@ -21,9 +22,11 @@ export const DEFAULTS = {
   rows: { points: [], side: 'right', setback: 0, seed: 1, variants: [0, 1, 2], alleyChance: 0.08, heightRange: [0.9, 1.25] },
   bridges: { pos: [0, 0], rot: 0, span: 10, width: 6 },   // span: water width crossed
   landmarks: { name: 'New landmark', asset: null, pos: [0, 0], rot: 0, size: [20, 14, 18], notes: '' },
+  // plot: [length along the axis, depth] (m); angle: plot direction in degrees, null = longest edge
+  gardens: { polygon: [], plot: [12, 8], path: 1.2, angle: null, hedge: true, trees: 0.25, seed: 1 },
 };
 
-const PREFIX = { walls: 'wall', canals: 'canal', rivers: 'river', roads: 'road', rows: 'row', bridges: 'bridge', landmarks: 'landmark' };
+const PREFIX = { walls: 'wall', canals: 'canal', rivers: 'river', roads: 'road', rows: 'row', bridges: 'bridge', landmarks: 'landmark', gardens: 'garden' };
 
 /** Landmark assets that float (no clearance zone, placed at water level). */
 export const FLOATING = new Set(['ship', 'boat']);
@@ -31,7 +34,7 @@ const LANDMARK_HEIGHT = { church: 80, townhall: 40, gate: 26, tower: 20, windmil
 const FLOATING_SIZE = { ship: [26, 7, 20], boat: [8, 3, 3] };
 
 export function emptyScene() {
-  return { version: VERSION, ...Object.fromEntries(KINDS.map((k) => [k, []])), infill: { enabled: true } };
+  return { version: VERSION, ...Object.fromEntries(KINDS.map((k) => [k, []])), infill: { enabled: true }, wind: { ...WIND_DEFAULT } };
 }
 
 /** A fresh id for kind, unique within scene. */
@@ -59,6 +62,7 @@ export function migrate(raw) {
     for (const it of scene[kind]) if (it.id == null) it.id = newId(scene, kind);
   }
   scene.infill = { enabled: true, ...(raw.infill || {}) };
+  scene.wind = normWind(raw.wind);
   return scene;
 }
 

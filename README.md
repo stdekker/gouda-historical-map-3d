@@ -23,7 +23,8 @@ Click **Edit scene** in the panel, or open `index.html?edit`. A tool bar appears
 - roads: cream;
 - house rows: green, with ticks on the side where the houses stand;
 - bridges: orange;
-- landmarks: magenta, or lilac for placeholders.
+- landmarks: magenta, or lilac for placeholders;
+- gardens: yellow-green.
 
 | Key | Tool | What it does |
 | --- | --- | --- |
@@ -34,6 +35,7 @@ Click **Edit scene** in the panel, or open `index.html?edit`. A tool bar appears
 | H | House row | Draw a facade line. Houses fill it on the right of the drawing direction, gables facing the line. |
 | B | Bridge | Click on a canal. The bridge snaps across it and spans its width. |
 | L | Landmark | Click to place a placeholder landmark (see below). |
+| G | Garden | Click the corners of a garden; Enter or double-click closes it. See *Gardens* below. |
 | T | Top view | Switch between a top-down and an oblique camera. |
 
 Drawing a line:
@@ -45,7 +47,7 @@ Editing:
 - With **Select**, drag the white vertex handles to move them. Drag the small blue midpoints to insert a vertex.
 - Drag bridges and landmarks by their body (no need to select them first). A bridge dropped on a canal snaps across it again.
 - House rows are independent lines: moving or widening a canal does not move its quay rows. Houses that end up in the water drop out, and the old quays keep theirs. To redo a canal's rows, delete them and use *Add house rows on both quays*.
-- **Delete** removes the hovered vertex, or else the selected item. `[` and `]` rotate by 5° (with Shift, 15°).
+- **Delete** removes the hovered vertex, or else the selected item. To rotate a landmark or bridge, drag the tip of its pointer line (the line from its centre showing its front), or press `[` and `]` to turn it 5° at a time. Shift snaps the drag to 15° steps, and makes the keys turn 15°.
 - **Ctrl+Z / Ctrl+Y** undo and redo, up to 100 steps.
 - The properties panel edits widths, the wall height and tower spacing, and the bridge span, width and rotation. For house rows it sets the side (or **Flip side**), setback, alley chance, height range, house types and seed (**Reshuffle** re-rolls the row).
 - **Add house rows on both quays** (on a selected canal) creates the two quay rows the map analysis would make: 5 m quay street, gables to the water.
@@ -61,6 +63,13 @@ Saving:
 
 The *Notes* field is for what should go there.
 
+**Gardens.** Draw the patchwork gardens between the houses, as Blaeu shows them inside the blocks. A garden is a polygon cut into rows of rectangular plots with sandy paths between them. Each plot gets one of the map's greens or yellows and a pattern (furrows, a parterre cross, orchard dots or plain lawn), and some get a fruit tree. A low hedge runs round the edge. Select a garden by clicking inside it, and drag its corners like any line. Its properties:
+- **Plot length** and **depth** in metres (each plot varies around them), and **Path width**;
+- **Plot direction:** the plots line up with the garden's longest edge, or type an angle in degrees (clear the field to go back to automatic);
+- **Hedge round the garden**, the share of plots with **Fruit trees**, and a **Seed** (**Reshuffle plots** re-rolls the layout and colours).
+
+Canals and rivers cut through a garden: plots, paths and hedge stop at the water, and follow when a canal moves. Infill houses and the map's trees inside a garden give way to it; drawn house rows, roads and landmarks win over gardens. The **Gardens** checkbox in the panel hides them.
+
 ### scene.json and layout.json
 
 - `public/data/layout.json` is the **map analysis** written by `analyze_map.py`: canal runs, the wall outline, detected bridges, landmark positions, and the houses and trees found on the map.
@@ -71,6 +80,17 @@ The *Notes* field is for what should go there.
   - the wide natural water becomes river polygons.
 - **The analysis' infill houses** (those away from the canals) are not editable. They stay where the map has them and drop out wherever they would collide with something edited: a road, a row, a canal, a wall, a bridge landing or a landmark.
 - **Re-running the analysis** never touches `scene.json`. To take in a new analysis, use *Reset from map analysis*, or delete `scene.json`.
+- **Wind** is a scene-wide setting: `"wind": { "from": 225, "speed": 5 }`.
+  - `from` is the compass direction the wind comes from, with map north (up, -z) as 0°. `speed` is in m/s, from 0 to 15.
+  - The *Wind* controls in the side panel change it live. With the editor open, a change counts as an unsaved edit, so Ctrl+S keeps it.
+  - The wind carries the chimney smoke and sets the sail speed.
+  - Post mills (`windmill` landmarks) turn to face into the wind, slowly, like a real mill being turned. They ignore their stored `rot`.
+- **Chimney smoke:** each house GLB marks its flues with empties named `smoke*`. About a third of chimneys smoke now and then, each on its own cycle of burning and going out (roughly 1.5 to 3.5 minutes), so only some smoke at a time. The puffs are animated in one instanced shader (`src/scene/smoke.js`), so they cost no work on the CPU per frame.
+- **Day and night:** a full day takes 10 minutes (`DAY_SECONDS` in `src/scene/sun.js`).
+  - The *Time* controls in the side panel show the clock. Drag the slider to scrub through the day, and use the button to pause. `?time=21.5` in the URL starts at 21:30.
+  - The sun follows a late-spring day at 52°N: it rises about 05:10 and sets about 18:50. At night the same light becomes a dim blue moon. The sky, fog, ambient light and smoke colour follow the time of day.
+  - **Window lights:** about 60% of houses light their windows. They come on one by one, from about 40 minutes before sunset until well after it, and each brightens over half an hour. Lamps differ a little in brightness. Most go out around 22:00. A few stay lit later and fade slowly, each at its own time, and all are dark by morning light.
+  - **Smoke at night:** most hearths are banked between 22:00 and 22:45 and lit again from first light. Only houses with a late light still burning keep their chimney smoking (`hearth()` in `src/scene/sun.js`). Which house does what is fixed by its position. The glow is added to the house `window` material per instance, so the iron wall anchors have their own `iron` material.
 
 ## Debug view
 
@@ -78,7 +98,7 @@ Tick **Debug** in the panel, or open `index.html?debug`. The setting is remember
 
 - **Cursor readout**
   - World metres and **source-image pixels**, which are the coordinates `blender/landmarks.py` uses.
-  - Whether the cursor is over land, water or a quay wall.
+  - Whether the cursor is over land, water or a quay wall, and the ground height in m NAP (from the 2006 elevation map).
   - The house under the cursor: its layout index, variant, ridge angle, scales, and whether it is in a canal row (and which canal) or infill.
   - The landmark under the cursor, as a ready-to-paste `landmarks.py` line.
   - The nearest canal run, with its width.
@@ -88,10 +108,10 @@ Tick **Debug** in the panel, or open `index.html?debug`. The setting is remember
   - City-wall outline and vertices (yellow).
   - Landmark clearance boxes, +X axes and info labels (magenta).
   - The map frame, and a source-pixel grid every 500 px.
-- **Ground** switches between the historic map and the colour classification (`textures/classes.png`): roofs red, gardens green, traced water pale blue, final straightened water blue.
+- **Ground** switches between the historic map, the colour classification (`textures/classes.png`: roofs red, gardens green, traced water pale blue, final straightened water blue) and the terrain heights (`textures/terrain.jpg`: the elevation map's legend colours over the map, with a contour line every 25 cm).
 - **Stats:** fps, draw calls, triangles, object counts, and the view centre in source pixels.
 
-**Water & terrain** hides the land, quays, surroundings and water, so you can look at the placed models on their own.
+**Terrain** and **Water** are separate toggles. **Terrain** hides the land, quays, surroundings and canal bed, so you can look at the placed models on their own. The historic map stays visible as a flat sheet over the whole frame, following the terrain height, unless **Historic map** is unticked too. **Water** hides only the water surface.
 
 The debug view follows the edited scene. Canal ids, landmark footprints and the house readout (which row a house belongs to, or infill) come from the live model, and the stats show how long the last rebuild took.
 
@@ -99,9 +119,11 @@ The debug view follows the edited scene. Canal ids, landmark footprints and the 
 
 ```
 source/gouda_1650_blaeu.jpg   original scan (7584 x 5622)
+source/maaiveldhoogte_2006.png  ground elevation of the inner city, 2006 (m NAP)
 blender/
   run.sh                      runs Blender headless from WSL (converts paths)
   analyze_map.py              map  ->  public/data/layout.json, land.glb, textures
+  terrain.py                  elevation map  ->  public/data/terrain.json, textures/terrain.jpg
   houses.py                   canal-row + infill placement, footprint collisions
   house_specs.py              house dimensions shared by placement and make_assets.py
   land.py                     water mask -> extruded land mesh (quays)
@@ -114,21 +136,25 @@ public/
   assets/*.glb                one file per asset
   data/layout.json            houses, trees, wall outline, landmarks (metres)
   data/scene.json             the edited scene (written by the editor)
+  data/terrain.json           ground height grid over the map frame (cm NAP, 5 m cells)
   data/land.glb               Blender-built land (reference only; the scene builds its own)
   textures/map.jpg            map cropped to its frame (ground texture)
   textures/water.png          water mask
   textures/debug.jpg          analysis overlay (check this after re-running)
+  textures/terrain.jpg        terrain heights over the map (debug ground texture)
 src/
   main.js, style.css          the Three.js app: setup, loading, layers, camera
   scene/model.js              scene.json schema, ids, seeding from layout.json
   scene/geometry.js           pure 2D maths: footprints, row packing, capsules
+  scene/terrain.js            ground height lookup (terrain.json, relief)
+  scene/gardens.js            garden polygons -> plots, patterns and fruit trees
   scene/placement.js          houses, trees and towers for a scene (no overlaps)
   scene/build.js              scene model -> three.js (land and water rebuilt live)
   editor/editor.js            the editor: tools, selection, properties, undo, save
   editor/handles.js           editor overlays and handles
   debug.js                    the debug view
 tools/serve.py                static server + PUT /api/scene for the editor
-tests/geometry.test.mjs       node --test tests/*.test.mjs
+tests/*.test.mjs              node --test tests/*.test.mjs
 ```
 
 **Map analysis.** `analyze_map.py` classifies the engraving by colour, using only the numpy that ships with Blender:
@@ -159,25 +185,36 @@ Wide natural water (the IJssel and the Gouwe mouth) keeps its traced shape. `tex
 **Raised land.** The browser builds the land from the scene's canals and rivers (`src/scene/build.js`):
 1. Each canal becomes a strip of its width, using `polygon-clipping`.
 2. The strips and river polygons are merged into the water.
-3. The land is the map frame minus the water, extruded to `LAND_HEIGHT` (2 m, set in `landmarks.py`).
+3. The land is the map frame minus the water.
 
-That gives a land surface with vertical quay walls, while the water stays at 0 m. It is rebuilt live whenever a canal changes. The historic map is projected onto the top of the land. Houses, walls, trees and landmarks stand at land height; boats float at water level. (`land.py` still builds the same thing in Blender, as `data/land.glb`, for reference.)
+The land top is one grid over the whole frame, lifted onto the terrain and cut to the land by an alpha mask drawn from the land polygons. Vertical quay walls run from the canal bed up to the ground along every bank. The water stays at 0 m. The mask and quays are rebuilt live whenever a canal changes. The historic map is projected onto the top of the land. Houses, walls, trees, roads, bridges and landmarks stand on the ground; boats float at water level. (`land.py` still builds a flat version in Blender, as `data/land.glb`, for reference.)
+
+**Terrain.** The ground heights come from a 2006 elevation map of the inner city (*Maaiveldhoogte 2006*, in m NAP, `source/maaiveldhoogte_2006.png`). `blender/terrain.py` turns it into `public/data/terrain.json`:
+1. **Colours to heights.** Each pixel is matched to the legend swatches and given the middle of its class (−0.7 … +1.5 m; white counts as +2.5 m, but only well inside the city). Street lines, water and lettering are rejected, a 5×5 majority vote cleans up the rest, and the gaps are filled from the surrounding colours.
+2. **Modern map onto Blaeu.** A thin-plate spline through 8 control points (`POINTS`: the moat corners, the Haven junction and mouth) warps the modern map onto Blaeu's. Blaeu's city is distorted, so this is approximate, roughly 10–30 m. Add or move points and re-run to improve it; the *Terrain heights* debug ground shows the result over the map.
+3. **Grid.** Heights are sampled on a 5 m grid over the map frame and blurred (8 m) so the classes become slopes. Outside the city they ease down to the lowest class over 30 m.
+
+The model shows −0.7 m NAP (the lowest class) at the quay height, 2 m above the water. Everything higher is added on top, so the quays never sink below the water. At real scale (**Terrain relief** ×1) the city rises up to 3.2 m, highest along the Haven and the IJssel dike and lowest in the north-west. The slider exaggerates the relief up to ×5 or flattens it (0); the setting is remembered in the browser and is not part of `scene.json`. Without `terrain.json` the land is flat.
+
+```bash
+blender/run.sh blender/terrain.py
+```
 
 **House placement in the browser** (`src/scene/placement.js`) uses the same collision rules as `houses.py`:
 1. Fixed obstacles first: walls and towers, roads, a street at both ends of every bridge, and landmark footprints.
 2. Then the house rows, in order.
-3. Then the analysis' infill houses that still fit.
-4. Then the trees.
+3. Then the analysis' infill houses that still fit and are not in a garden.
+4. Then the trees: the gardens' fruit trees, and the analysis' trees outside gardens.
 
 Every house also keeps 2.5 m clear of all water.
 
 **Scale and orientation.** 1 source pixel = 0.35 m (`M_PER_PX`). The world origin is near the Markt. The scene keeps the map's own orientation, so north is roughly up but not exactly.
 
 **Assets.** These are deliberately simple, in metres, with the origin at the base centre and the long axis on +X:
-- `house_a/b/c`
+- `house_a` (cobbler's shop), `house_b` (brick dwelling with a stepped gable), `house_c` (weaver's cottage): 100–330 triangles each. Only the `wall` and `roof` materials are tinted per house
 - `church` (St. Janskerk), `townhall` (Stadhuis)
 - `gate`, `tower`, `wall_segment`
-- `windmill`: the sails are a node named `sails`, which the scene spins
+- `windmill`: a post mill (standerdmolen) on a brick roundhouse, canvas sails at +X, stairs at -X. The sails hang under a node named `sails`, which the scene spins about its local X (the windshaft, tilted 8°)
 - `ship`, `boat`, `tree`
 - `bridge`: an arched brick bridge, 12 m along X (a 10 m opening plus 1 m landings), 6 m wide, origin at quay level. The scene stretches it to the water width plus 2 m, and to the deck width.
 
@@ -219,4 +256,5 @@ blender/run.sh blender/crop.py source/gouda_1650_blaeu.jpg .work/crop.jpg 3500 2
 - Landmark positions are estimated from crops by eye. Gate and windmill placement in particular is worth checking.
 - The water comes from Blaeu's map. It was checked against a separate top-down canal plan of Gouda. The singel, Gouwe, IJssel, the ring canal round the centre and the long harbours to the IJssel all match. Some of the plan's shorter canals, in the western quarter and around the church, are missing or only partly picked up.
 - The editor only knows the roads you draw; the rest of the street network is still just the map texture. Only 3 bridges are detected from the map, so most bridges have to be placed by hand.
+- The terrain is today's ground level (2006), not 1650's; the city has been raised and has settled since. It is matched to Blaeu's map through a handful of points, so local features can be off by tens of metres.
 - Re-packing the seeded rows in the browser gives about 7% fewer canal-row houses than the Blender analysis (943 instead of 1018). The browser also keeps a 2.5 m strip along all water free, where Blender only checked that a house was out of the water.

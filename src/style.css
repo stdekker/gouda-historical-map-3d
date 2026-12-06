@@ -78,6 +78,50 @@ html, body {
   cursor: pointer;
 }
 
+.relief label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.relief input { flex: 1; min-width: 0; }
+.relief output { width: 3em; font-variant-numeric: tabular-nums; }
+
+.panel .wind { min-width: 0; }   /* fieldsets default to min-content width */
+
+.time label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.time input { flex: 1; min-width: 0; }
+.time output { font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+.time button {
+  width: 2.4em;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 11px;
+  color: var(--panel-ink);
+  background: #f3e7cc;
+  border: 1px solid #c9b48f;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.time button:hover { background: #ead9b4; }
+
+.wind label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.wind input { flex: 1; min-width: 0; }
+.wind output { width: 4.6em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wind-arrow { display: inline-block; margin-left: 4px; }
+
 .places {
   display: flex;
   flex-wrap: wrap;

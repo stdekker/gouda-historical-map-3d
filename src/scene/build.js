@@ -1,7 +1,7 @@
 // Scene model -> three.js objects. Rebuilt per category when the model changes:
 //
-//   canals / rivers -> land + quays (polygon booleans, extruded), roads clip to land
-//   roads           -> ribbons on the land
+//   canals / rivers -> land + quays (polygon booleans, draped over the terrain), roads clip to land
+//   roads           -> ribbons draped on the land
 //   bridges         -> scaled bridge.glb
 //   landmarks       -> GLB clones, or placeholder blocks to be filled in later
 //   anything        -> houses, trees, wall + towers (placement.js)
@@ -9,15 +9,32 @@
 import * as THREE from 'three';
 import polygonClipping from 'polygon-clipping';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { polylineCapsules, segmentsOf, rng } from './geometry.js';
+import { polylineCapsules, segmentsOf, rng, footprint, pointInPolygon } from './geometry.js';
 import { placeAll } from './placement.js';
 import { FLOATING } from './model.js';
+import { createTerrain, lowest, rectPoints } from './terrain.js';
+import { gardenPlots, PATTERNS, ringArea, ringBounds } from './gardens.js';
+import { createSmoke } from './smoke.js';
+import { normWind, windVector, faceWindRot } from './wind.js';
+import { windowLight, hearth } from './sun.js';
 
 export const HOUSE_VARIANTS = ['house_a', 'house_b', 'house_c'];
-const WALL_COLORS = ['#c9a27e', '#b9825f', '#d8c3a0', '#a86a4a', '#cfae8a', '#9c5a3c', '#e2d4b8'];
+const WALL_COLORS = ['#a4573b', '#9c5a3c', '#b0623f', '#8f4c33', '#b86e4c', '#a86a4a', '#c58a64'];   // brick
+const TINTED = new Set(['wall', 'roof']);   // house materials coloured per instance
+const SMOKERS = 0.34;     // share of chimneys that light up now and then
+const MILL_TURN = 0.35;   // rad/s a post mill turns into a new wind
+const SAIL_SPIN = 0.16;   // sail speed (rad/s) per m/s of wind
+const WINDOW_GLOW = 1.1;  // emissive strength of a lit window (a soft candle/oil-lamp orange)
+const SMOKE_DAY = new THREE.Color(0.98, 0.97, 0.95);
+const SMOKE_NIGHT = new THREE.Color(0.05, 0.06, 0.085);
+const SMOKE_OPACITY = { day: 0.6, night: 1 };   // daylight shows smoke up; keep it lighter
 const ROOF_COLORS = ['#b3472d', '#a63e28', '#c25535', '#8f3a26', '#4a5560'];
 const UNLABELLED = new Set(['Windmill', 'Wall tower', 'Barge', 'Ship']);
 const WALL_ASSET = { height: 6, thickness: 2.2 };   // wall_segment.glb native size
+const QUAY_EDGE = 5;     // quay walls are split so their top follows the ground (m)
+const ROAD_EDGE = 8;     // longest triangle edge of the draped roads (m)
+const WALL_PIECE = 12;   // wall segments are split so they follow the ground
+const QUAY_FOOT = -1.5;  // quay walls reach down to the canal bed
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const closeRing = (ring) => {
@@ -40,19 +57,114 @@ function union(polys) {
   }
 }
 
-/** MultiPolygon in [x, z] -> THREE.Shapes in the (x, -z) plane (see toGround). */
-function shapesOf(mp) {
-  const v = ([x, z]) => new THREE.Vector2(x, -z);
-  return mp.map(([outer, ...holes]) => {
-    const s = new THREE.Shape(outer.map(v));
-    s.holes = holes.map((h) => new THREE.Path(h.map(v)));
-    return s;
-  });
+/** A ring without its closing point, no segment longer than maxLen. */
+function densify(ring, maxLen) {
+  const n = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
+    ? ring.length - 1 : ring.length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[(i + 1) % n];
+    const k = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / maxLen));
+    for (let s = 0; s < k; s++) out.push([ax + ((bx - ax) * s) / k, az + ((bz - az) * s) / k]);
+  }
+  return out;
 }
-/** Lay a geometry built in the (x, -z) plane flat: its +Z becomes world +Y. */
-const toGround = (g) => g.rotateX(-Math.PI / 2);
 
-export function createWorld({ layers, assets, layout, mapTex, renderer }) {
+/**
+ * Split triangle edges longer than maxLen at their midpoints until none is.
+ * The decision depends on the edge alone and midpoints are shared, so
+ * neighbouring triangles always agree: no cracks once the points are lifted.
+ */
+function refine(verts, tris, maxLen) {
+  const L2 = maxLen * maxLen;
+  const long = (a, b) => {
+    const dx = verts[a][0] - verts[b][0];
+    const dz = verts[a][1] - verts[b][1];
+    return dx * dx + dz * dz > L2;
+  };
+  const d2 = (a, b) => (verts[a][0] - verts[b][0]) ** 2 + (verts[a][1] - verts[b][1]) ** 2;
+  for (let iter = 0; iter < 24; iter++) {
+    const mids = new Map();
+    const mid = (a, b) => {
+      const key = a < b ? a * 8388608 + b : b * 8388608 + a;
+      let m = mids.get(key);
+      if (m === undefined) {
+        m = verts.length;
+        verts.push([(verts[a][0] + verts[b][0]) / 2, (verts[a][1] + verts[b][1]) / 2]);
+        mids.set(key, m);
+      }
+      return m;
+    };
+    const out = [];
+    let split = false;
+    for (const t of tris) {
+      let [a, b, c] = t;
+      const s0 = long(a, b);
+      const s1 = long(b, c);
+      const s2 = long(c, a);
+      const n = s0 + s1 + s2;
+      if (!n) { out.push(t); continue; }
+      split = true;
+      if (n === 3) {
+        const m1 = mid(a, b);
+        const m2 = mid(b, c);
+        const m3 = mid(c, a);
+        out.push([a, m1, m3], [m1, b, m2], [m3, m2, c], [m1, m2, m3]);
+      } else if (n === 1) {
+        if (s1) [a, b, c] = [b, c, a];
+        else if (s2) [a, b, c] = [c, a, b];
+        const m = mid(a, b);
+        out.push([a, m, c], [m, b, c]);
+      } else {
+        if (!s0) [a, b, c] = [b, c, a];
+        else if (!s1) [a, b, c] = [c, a, b];
+        const m1 = mid(a, b);
+        const m2 = mid(b, c);
+        out.push([m1, b, m2]);
+        if (d2(a, m2) < d2(m1, c)) out.push([a, m1, m2], [a, m2, c]);
+        else out.push([a, m1, c], [m1, m2, c]);
+      }
+    }
+    tris = out;
+    if (!split) break;
+  }
+  return tris;
+}
+
+/**
+ * Surface over a MultiPolygon [x, z], lifted by yAt(x, z): {positions, index}.
+ * The rings are triangulated as they are and refine() then splits long edges,
+ * boundary ones included: densifying first leaves runs of collinear points,
+ * which earcut can answer with triangles outside the shape.
+ */
+function drape(mp, maxLen, yAt, positions = [], index = []) {
+  for (const [outer, ...holes] of mp) {
+    const rings = [outer, ...holes].map((r) => densify(r, Infinity)).filter((r) => r.length >= 3);
+    if (!rings.length) continue;
+    const v2 = (r) => r.map(([x, z]) => new THREE.Vector2(x, z));
+    let tris;
+    try {
+      tris = THREE.ShapeUtils.triangulateShape(v2(rings[0]), rings.slice(1).map(v2));
+    } catch (err) {
+      console.warn('triangulation failed', err);
+      continue;
+    }
+    const verts = rings.flat();
+    tris = refine(verts, tris, maxLen);
+    const base = positions.length / 3;
+    for (const [x, z] of verts) positions.push(x, yAt(x, z), z);
+    for (const [a, b, c] of tris) {
+      const [ax, az] = verts[a];
+      const up = (verts[b][1] - az) * (verts[c][0] - ax) - (verts[b][0] - ax) * (verts[c][1] - az);
+      if (up > 0) index.push(base + a, base + b, base + c);
+      else index.push(base + a, base + c, base + b);
+    }
+  }
+  return { positions, index };
+}
+
+export function createWorld({ layers, assets, layout, mapTex, renderer, terrainData = null, relief = 1 }) {
   const H = layout.landHeight;
   const { x0, z0, x1, z1 } = layout.ground;
   const gw = x1 - x0;
@@ -63,12 +175,23 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
     counts: { houses: 0, trees: 0, towers: 0 },
     on: (fn) => listeners.push(fn),
   };
+  // ground height: world.groundY(x, z); the terrain is swapped when the relief changes
+  let terrain = createTerrain(terrainData, H, relief);
+  world.terrain = terrain;
+  world.groundY = (x, z) => terrain.y(x, z);
+  world.setRelief = (r) => {
+    terrain = createTerrain(terrainData, H, r);
+    world.terrain = terrain;
+    buildGround();
+    if (world.model) world.rebuild();
+  };
+  const ground = (x, z) => terrain.y(x, z);
 
   // ---------------------------------------------------------------- materials
   mapTex.colorSpace = THREE.SRGBColorSpace;
   mapTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const landTop = new THREE.MeshStandardMaterial({ map: mapTex, roughness: 1 });
-  const quay = new THREE.MeshStandardMaterial({ color: '#8a4b32', roughness: 0.95 });
+  const quay = new THREE.MeshStandardMaterial({ color: '#8a4b32', roughness: 0.95, side: THREE.DoubleSide });
   const roadMat = new THREE.MeshStandardMaterial({
     color: '#b8ab92', roughness: 1, transparent: true, opacity: 0.85,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -77,15 +200,29 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
   const placeholderRoof = new THREE.MeshStandardMaterial({ color: '#7f55d6', roughness: 0.9, transparent: true, opacity: 0.7 });
   const placeholderEdge = new THREE.LineBasicMaterial({ color: '#3d1f8a' });
 
-  // "Historic map" layer toggles the texture on the land top.
+  // "Historic map" layer toggles the texture on the land top. With "Water &
+  // terrain" hidden the map is still shown, as a sheet over the whole frame
+  // (water included) on the same ground grid, so the models stand on it.
   let groundTex = mapTex;
+  const sheetMat = new THREE.MeshStandardMaterial({ map: mapTex, roughness: 1 });
+  let mapSheet = null;
+  const syncSheet = () => {
+    if (mapSheet) mapSheet.visible = layers.map.userData.on && !layers.terrain.visible;
+  };
   layers.map.userData.toggle = (on) => {
     layers.map.userData.on = on;
     landTop.map = on ? groundTex : null;
     landTop.color.set(on ? '#ffffff' : '#b8a98a');
     landTop.needsUpdate = true;
+    sheetMat.map = groundTex;
+    sheetMat.needsUpdate = true;
+    syncSheet();
   };
   layers.map.userData.on = true;
+  layers.terrain.userData.toggle = (on) => {
+    layers.terrain.visible = on;
+    syncSheet();
+  };
   world.setGroundTexture = (tex) => {
     groundTex = tex || mapTex;
     layers.map.userData.toggle(layers.map.userData.on);
@@ -94,7 +231,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
   // ---------------------------------------------------------------- static parts
   // Flat surroundings outside the map frame at land height (a ring, so it
   // never covers the water inside the frame), water at y = 0 over a dark bed.
-  const ringMat = new THREE.MeshStandardMaterial({ color: '#9aa77a', roughness: 1 });
+  const ringMat = new THREE.MeshStandardMaterial({ color: '#a9966e', roughness: 1 });
   const R = 4000;
   const gcx = (x0 + x1) / 2;
   const gcz = (z0 + z1) / 2;
@@ -124,9 +261,9 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
 
   // ---------------------------------------------------------------- groups
   const groups = {};
-  for (const [name, parent] of [['land', layers.terrain], ['roads', layers.roads], ['bridges', layers.bridges],
+  for (const [name, parent] of [['ground', layers.terrain], ['land', layers.terrain], ['roads', layers.roads], ['bridges', layers.bridges],
     ['landmarks', layers.landmarks], ['landmarkLabels', layers.labels], ['houses', layers.houses],
-    ['walls', layers.walls], ['trees', layers.trees]]) {
+    ['walls', layers.walls], ['trees', layers.trees], ['gardens', layers.gardens || layers.terrain]]) {
     groups[name] = new THREE.Group();
     groups[name].name = name;
     parent.add(groups[name]);
@@ -138,6 +275,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
       child.traverse((o) => {
         if (o.isCSS2DObject) o.element.remove();
         if (!o.userData.own) return;
+        o.userData.dispose?.();
         if (o.isInstancedMesh) o.dispose();        // its geometry is the shared, cached one
         else o.geometry?.dispose();
       });
@@ -157,7 +295,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
       root.traverse((o) => {
         if (!o.isMesh) return;
         const material = o.material.clone();
-        if (colored) material.color.set('#ffffff');
+        if (colored && TINTED.has(material.name)) material.color.set('#ffffff');
         parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material });
       });
       partsCache.set(key, parts);
@@ -224,22 +362,115 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
     world.landMP = land;
     world.waterMP = waterMP;
 
+    // land top: the ground grid shows only where the mask is white
+    drawLandMask(land);
+    // quay walls: a strip under every (densified) ring, canal bed to ground
     clear(groups.land);
-    const geometry = toGround(new THREE.ExtrudeGeometry(shapesOf(land), { depth: H, bevelEnabled: false, curveSegments: 1 }));
-    const pos = geometry.attributes.position;
-    const uv = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) {
-      uv[i * 2] = (pos.getX(i) - x0) / gw;
-      uv[i * 2 + 1] = 1 - (pos.getZ(i) - z0) / gd;
+    const positions = [];
+    const index = [];
+    for (const poly of land) {
+      for (const ring of poly) {
+        const pts = densify(ring, QUAY_EDGE);
+        for (let i = 0; i < pts.length; i++) {
+          const [ax, az] = pts[i];
+          const [bx, bz] = pts[(i + 1) % pts.length];
+          const v = positions.length / 3;
+          positions.push(ax, QUAY_FOOT, az, ax, ground(ax, az), az, bx, ground(bx, bz), bz, bx, QUAY_FOOT, bz);
+          index.push(v, v + 1, v + 2, v, v + 2, v + 3);
+        }
+      }
     }
-    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const mesh = new THREE.Mesh(geometry, [landTop, quay]);   // groups: 0 caps, 1 sides
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, quay);
     mesh.userData.own = true;
     mesh.receiveShadow = true;
     mesh.castShadow = true;
-    mesh.name = 'land';
+    mesh.name = 'quays';
     groups.land.add(mesh);
-    world.landMeshes = [mesh];
+    world.landMeshes = [mesh];     // quay walls; the ground grid is world.groundMesh
+  }
+
+  // The land top is one grid over the whole frame, lifted onto the terrain
+  // (rebuilt when the relief changes) and cut to the land by an alpha mask
+  // drawn from the land polygons (redrawn when canals or rivers change).
+  const maskCanvas = document.createElement('canvas');
+  maskCanvas.width = 4096;
+  maskCanvas.height = Math.round((4096 * gd) / gw);
+  const maskTex = new THREE.CanvasTexture(maskCanvas);
+  maskTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  landTop.alphaMap = maskTex;
+  landTop.alphaTest = 0.5;
+
+  function drawLandMask(land) {
+    const g = maskCanvas.getContext('2d');
+    const sx = maskCanvas.width / gw;
+    const sz = maskCanvas.height / gd;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+    g.fillStyle = '#fff';
+    for (const poly of land) {
+      g.beginPath();
+      for (const ring of poly) {
+        ring.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, (x - x0) * sx, (z - z0) * sz));
+        g.closePath();
+      }
+      g.fill('evenodd');
+    }
+    maskTex.needsUpdate = true;
+  }
+
+  /** Is [x, z] on land (not in a canal or river)? */
+  world.isLand = (x, z) => world.landMP.some(([outer, ...holes]) =>
+    pointInPolygon(x, z, outer) && !holes.some((h) => pointInPolygon(x, z, h)));
+
+  let groundMesh = null;
+  function buildGround() {
+    if (groundMesh) {
+      groups.ground.remove(groundMesh);
+      layers.map.remove(mapSheet);
+      groundMesh.geometry.dispose();    // shared with the map sheet
+    }
+    const cell = terrain.relief && terrain.data ? terrain.data.cell : 50;
+    const nx = Math.ceil(gw / cell) + 1;
+    const nz = Math.ceil(gd / cell) + 1;
+    const pos = new Float32Array(nx * nz * 3);
+    const uv = new Float32Array(nx * nz * 2);
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const x = Math.min(x0 + i * cell, x1);
+        const z = Math.min(z0 + j * cell, z1);
+        const k = j * nx + i;
+        pos.set([x, ground(x, z), z], k * 3);
+        uv.set([(x - x0) / gw, 1 - (z - z0) / gd], k * 2);
+      }
+    }
+    const index = [];
+    for (let j = 0; j < nz - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const a = j * nx + i;
+        index.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    groundMesh = new THREE.Mesh(geometry, landTop);
+    groundMesh.receiveShadow = true;
+    groundMesh.name = 'land';
+    groups.ground.add(groundMesh);
+    mapSheet = new THREE.Mesh(geometry, sheetMat);
+    mapSheet.receiveShadow = true;
+    mapSheet.name = 'map sheet';
+    layers.map.add(mapSheet);
+    syncSheet();
+    // It spans the canals too (the alpha mask hides it there, raycasts do not
+    // see the mask): pick the ground with world.groundY / world.isLand instead.
+    world.groundMesh = groundMesh;
   }
 
   // ---------------------------------------------------------------- roads
@@ -253,8 +484,12 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
     let mp = union(polys);
     try { if (mp.length) mp = polygonClipping.intersection(mp, world.landMP); } catch (err) { console.warn(err); }
     if (!mp.length) return;
-    const mesh = new THREE.Mesh(toGround(new THREE.ShapeGeometry(shapesOf(mp), 1)), roadMat);
-    mesh.position.y = H + 0.04;
+    const { positions, index } = drape(mp, ROAD_EDGE, (x, z) => ground(x, z) + 0.05);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, roadMat);
     mesh.receiveShadow = true;
     mesh.userData.own = true;
     groups.roads.add(mesh);
@@ -269,7 +504,12 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
     if (!bridgeSize) bridgeSize = new THREE.Box3().setFromObject(assets.bridge).getSize(new THREE.Vector3());
     for (const b of world.model.bridges) {
       const obj = assets.bridge.clone(true);
-      obj.position.set(b.pos[0], H, b.pos[1]);
+      // deck level: the mean of the ground at both landings
+      const r = rad(b.rot);
+      const reach = b.span / 2 + 1;
+      const [ux, uz] = [Math.cos(r) * reach, Math.sin(r) * reach];
+      const y = (ground(b.pos[0] + ux, b.pos[1] + uz) + ground(b.pos[0] - ux, b.pos[1] - uz)) / 2;
+      obj.position.set(b.pos[0], y, b.pos[1]);
       obj.rotation.y = -rad(b.rot);
       obj.scale.set((b.span + 2) / bridgeSize.x, 1, b.width / bridgeSize.z);
       obj.userData.bridge = b;
@@ -307,24 +547,175 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
     clear(groups.landmarks);
     clear(groups.landmarkLabels);
     world.mills = [];
+    world.windmills = [];
     world.landmarks = [];
     for (const lm of world.model.landmarks) {
       const asset = lm.asset && assets[lm.asset];
       const obj = asset ? asset.clone(true) : placeholder(lm);
       const floating = FLOATING.has(lm.asset);
-      obj.position.set(lm.pos[0], floating ? 0 : H, lm.pos[1]);
-      obj.rotation.y = -rad(lm.rot);
+      const y = floating ? 0 : lowest(terrain, rectPoints(lm.pos[0], lm.pos[1], rad(lm.rot), lm.size[0] / 2, lm.size[1] / 2));
+      obj.position.set(lm.pos[0], y, lm.pos[1]);
+      // post mills face the wind rather than their stored rotation
+      obj.rotation.y = -rad(lm.asset === 'windmill' ? faceWindRot(normWind(world.model.wind).from) : lm.rot);
       obj.userData.landmark = lm;
       obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       groups.landmarks.add(obj);
       world.landmarks.push(obj);
       const sails = obj.getObjectByName('sails');
       if (sails) world.mills.push(sails);
+      if (lm.asset === 'windmill') world.windmills.push(obj);   // turned into the wind in update()
       if (!asset) {
-        label(groups.landmarkLabels, `${lm.name} · placeholder`, lm.pos[0], H + lm.size[2] + 6, lm.pos[1], 'label label-placeholder');
+        label(groups.landmarkLabels, `${lm.name} · placeholder`, lm.pos[0], y + lm.size[2] + 6, lm.pos[1], 'label label-placeholder');
       } else if (!UNLABELLED.has(lm.name)) {
-        label(groups.landmarkLabels, lm.name, lm.pos[0], H + (lm.asset === 'church' ? 80 : 40), lm.pos[1]);
+        label(groups.landmarkLabels, lm.name, lm.pos[0], y + (lm.asset === 'church' ? 80 : 40), lm.pos[1]);
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- gardens
+  // Plot patterns: small tiling textures, tinted per plot by vertex colour.
+  function patternTexture(pattern) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = 'rgba(40, 60, 20, 0.28)';
+    g.strokeStyle = 'rgba(40, 60, 20, 0.3)';
+    if (pattern === 'furrows') {
+      for (let y = 8; y < 128; y += 16) g.fillRect(0, y, 128, 5);
+    } else if (pattern === 'dots') {
+      for (let y = 16; y < 128; y += 32) for (let x = 16; x < 128; x += 32) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); }
+    } else if (pattern === 'parterre') {
+      g.lineWidth = 6;
+      g.beginPath();
+      g.moveTo(0, 0); g.lineTo(128, 128); g.moveTo(128, 0); g.lineTo(0, 128);
+      g.rect(8, 8, 112, 112);
+      g.stroke();
+    } else {
+      const R = rng(7);
+      for (let i = 0; i < 260; i++) g.fillRect(R() * 128, R() * 128, 2, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return tex;
+  }
+  const PATTERN_SIZE = { furrows: 4, dots: 5, parterre: 8, lawn: 6 };   // metres per texture tile
+  const plotMats = Object.fromEntries(PATTERNS.map((p) => [p, new THREE.MeshStandardMaterial({
+    map: patternTexture(p), vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  })]));
+  const pathMat = new THREE.MeshStandardMaterial({
+    color: '#d6c49a', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const hedgeMat = new THREE.MeshStandardMaterial({ color: '#4c6a35', roughness: 1 });
+  const hedgeBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const HEDGE = { height: 1.1, width: 0.8, piece: 8 };
+
+  function surfaceMesh(positions, index, material, extra = {}) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    for (const [name, [data, size]] of Object.entries(extra)) geometry.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.receiveShadow = true;
+    mesh.userData.own = true;
+    return mesh;
+  }
+
+  const onLand = (mp, x, z) => mp.some(([outer, ...holes]) =>
+    pointInPolygon(x, z, outer) && !holes.some((h) => pointInPolygon(x, z, h)));
+
+  /** The part of a garden that is on land: canals and rivers cut through it (cached until the water changes). */
+  let landCache = { water: null, map: new Map() };
+  function gardenOnLand(polygon) {
+    if (landCache.water !== world.waterMP) landCache = { water: world.waterMP, map: new Map() };
+    const key = JSON.stringify(polygon);
+    if (!landCache.map.has(key)) landCache.map.set(key, clipToLand(polygon));
+    return landCache.map.get(key);
+  }
+  function clipToLand(polygon) {
+    const subject = [closeRing(polygon)];
+    const b = ringBounds(polygon);
+    const water = (world.waterMP || []).filter(([outer]) => {
+      const w = ringBounds(outer);
+      return w[0] < b[2] && w[2] > b[0] && w[1] < b[3] && w[3] > b[1];
+    });
+    if (!water.length) return { mp: [subject], whole: true };
+    try {
+      const mp = polygonClipping.difference(subject, ...water);
+      const area = mp.reduce((s, poly) => s + poly.reduce((a, r, i) => a + (i ? -1 : 1) * Math.abs(ringArea(r)), 0), 0);
+      return { mp, whole: Math.abs(area - Math.abs(ringArea(polygon))) < 0.5 };
+    } catch (err) {
+      console.warn('garden clip failed', err);
+      return { mp: [subject], whole: true };
+    }
+  }
+
+  function buildGardens() {
+    clear(groups.gardens);
+    const path = { positions: [], index: [] };
+    const plots = Object.fromEntries(PATTERNS.map((p) => [p, { positions: [], index: [], color: [], uv: [] }]));
+    const hedges = [];
+    const color = new THREE.Color();
+    for (const g of world.model.gardens || []) {
+      if (g.polygon.length < 3) continue;
+      // only the land part: the water stays on top of a garden drawn over it
+      const land = gardenOnLand(g.polygon);
+      if (!land.mp.length) continue;
+      // the paths: the whole garden, just above the ground
+      drape(land.mp, ROAD_EDGE, (x, z) => ground(x, z) + 0.06, path.positions, path.index);
+      const { axis, plots: list } = gardenPlots(g);
+      const [ux, uz] = [Math.cos(axis), Math.sin(axis)];
+      for (const plot of list) {
+        let mp = [[plot.ring]];
+        if (!land.whole) {
+          try { mp = polygonClipping.intersection([closeRing(plot.ring)], land.mp); } catch { continue; }
+          if (!mp.length) continue;
+        }
+        const buf = plots[plot.pattern];
+        const start = buf.positions.length / 3;
+        drape(mp, ROAD_EDGE, (x, z) => ground(x, z) + 0.12, buf.positions, buf.index);
+        color.set(plot.color);
+        const tile = PATTERN_SIZE[plot.pattern];
+        for (let i = start; i < buf.positions.length / 3; i++) {
+          const x = buf.positions[i * 3];
+          const z = buf.positions[i * 3 + 2];
+          buf.color.push(color.r, color.g, color.b);
+          buf.uv.push((x * ux + z * uz) / tile, (-x * uz + z * ux) / tile);
+        }
+      }
+      // a low hedge round the garden, in pieces that follow the ground
+      if (g.hedge) {
+        for (const [ax, az, bx, bz] of segmentsOf(g.polygon, true)) {
+          const len = Math.hypot(bx - ax, bz - az);
+          const k = Math.max(1, Math.ceil(len / (land.whole ? HEDGE.piece : HEDGE.piece / 2)));
+          for (let s = 0; s < k; s++) {
+            const [pax, paz] = [ax + ((bx - ax) * s) / k, az + ((bz - az) * s) / k];
+            const [pbx, pbz] = [ax + ((bx - ax) * (s + 1)) / k, az + ((bz - az) * (s + 1)) / k];
+            // no hedge across the water
+            if (!land.whole && !onLand(land.mp, (pax + pbx) / 2, (paz + pbz) / 2)) continue;
+            hedges.push(matrix((pax + pbx) / 2, Math.min(ground(pax, paz), ground(pbx, pbz)), (paz + pbz) / 2,
+              -Math.atan2(bz - az, bx - ax), len / k + HEDGE.width, HEDGE.height, HEDGE.width));
+          }
+        }
+      }
+    }
+    if (path.index.length) groups.gardens.add(surfaceMesh(path.positions, path.index, pathMat));
+    for (const p of PATTERNS) {
+      const buf = plots[p];
+      if (buf.index.length) groups.gardens.add(surfaceMesh(buf.positions, buf.index, plotMats[p], { color: [buf.color, 3], uv: [buf.uv, 2] }));
+    }
+    if (hedges.length) {
+      const mesh = new THREE.InstancedMesh(hedgeBox, hedgeMat, hedges.length);
+      hedges.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.own = true;
+      mesh.computeBoundingSphere();
+      groups.gardens.add(mesh);
     }
   }
 
@@ -337,20 +728,30 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
     const wallMatrices = [];
     for (const w of world.model.walls) {
       for (const [ax, az, bx, bz] of segmentsOf(w.points, w.closed)) {
+        // pieces short enough to follow the ground, each at its lower end
         const len = Math.hypot(bx - ax, bz - az);
-        wallMatrices.push(matrix((ax + bx) / 2, H, (az + bz) / 2, -Math.atan2(bz - az, bx - ax),
-          len + w.thickness * 0.7, w.height / WALL_ASSET.height, w.thickness / WALL_ASSET.thickness));
+        const k = Math.max(1, Math.ceil(len / WALL_PIECE));
+        for (let s = 0; s < k; s++) {
+          const [pax, paz] = [ax + ((bx - ax) * s) / k, az + ((bz - az) * s) / k];
+          const [pbx, pbz] = [ax + ((bx - ax) * (s + 1)) / k, az + ((bz - az) * (s + 1)) / k];
+          wallMatrices.push(matrix((pax + pbx) / 2, Math.min(ground(pax, paz), ground(pbx, pbz)), (paz + pbz) / 2,
+            -Math.atan2(bz - az, bx - ax), len / k + w.thickness * 0.7, w.height / WALL_ASSET.height, w.thickness / WALL_ASSET.thickness));
+        }
       }
     }
     groups.walls.add(instanced('wall_segment', wallMatrices));
-    groups.walls.add(instanced('tower', placement.towers.map(([x, z]) => matrix(x, H, z, 0, 0.85, 0.85, 0.85))));
+    groups.walls.add(instanced('tower', placement.towers.map(([x, z]) => matrix(x, ground(x, z), z, 0, 0.85, 0.85, 0.85))));
 
     clear(groups.houses);
+    windowSets = [];
     const byVariant = HOUSE_VARIANTS.map(() => []);
     const records = HOUSE_VARIANTS.map(() => []);
     placement.houses.forEach(([x, z, rot, variant, hs, sx, sz, src], index) => {
       records[variant].push({ index, x, z, rot, variant: HOUSE_VARIANTS[variant], hs, sx, sz, src });
-      byVariant[variant].push(matrix(x, H, z, rot, sx, hs, sz));
+      // stand on the lowest corner of the footprint, so no corner floats
+      const [depth, width] = footprint(variant, sx, sz);
+      const y = lowest(terrain, rectPoints(x, z, -rot, depth / 2, width / 2)) - 0.05;
+      byVariant[variant].push(matrix(x, y, z, rot, sx, hs, sz));
     });
     byVariant.forEach((matrices, v) => {
       // colours follow the house position, so they stay put when others change
@@ -361,18 +762,131 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
         return null;
       });
       group.children.forEach((m) => { m.userData.houses = records[v]; });
+      const glass = group.children.find((m) => m.material.name === 'window');
+      if (glass) lightWindows(glass, records[v]);
       groups.houses.add(group);
     });
+    lastHour = null;                     // new houses: set their window lights next frame
+    smokeSources = smokeEmitters(byVariant, records);
+    world.smoke = createSmoke(smokeSources);
+    groups.houses.add(world.smoke);
 
     clear(groups.trees);
     groups.trees.add(instanced('tree', placement.trees.map(([x, z, s]) =>
-      matrix(x, H, z, rng(Math.round(x * 31 + z * 17))() * Math.PI * 2, s, s, s))));
+      matrix(x, ground(x, z), z, rng(Math.round(x * 31 + z * 17))() * Math.PI * 2, s, s, s))));
 
     world.counts = { houses: placement.houses.length, trees: placement.trees.length, towers: placement.towers.length };
   }
 
+  // ---------------------------------------------------------------- smoke, wind
+  const fluesCache = new Map();
+  /** Flue positions of a house asset (its "smoke*" nodes), in asset space. */
+  function flues(name) {
+    if (!fluesCache.has(name)) {
+      const root = assets[name];
+      root.updateMatrixWorld(true);
+      const list = [];
+      root.traverse((o) => { if (o.name.startsWith('smoke')) list.push(o.getWorldPosition(new THREE.Vector3())); });
+      fluesCache.set(name, list);
+    }
+    return fluesCache.get(name);
+  }
+
+  /** Chimneys that smoke now and then, picked by position (so they stay put when others change). */
+  function smokeEmitters(byVariant, records) {
+    const out = [];
+    const p = new THREE.Vector3();
+    byVariant.forEach((matrices, v) => {
+      const local = flues(HOUSE_VARIANTS[v]);
+      matrices.forEach((m, i) => {
+        const house = windowSeed(records[v][i]);
+        for (const f of local) {
+          p.copy(f).applyMatrix4(m);
+          const r = rng(Math.round(p.x * 13 + p.z * 7) + 5);
+          if (r() > SMOKERS) continue;
+          out.push({ pos: [p.x, p.y, p.z], seed: [r(), r(), r()], house, fireSeed: r() });
+        }
+      });
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- window lights
+  // The window glass of each house variant gets a per-instance brightness
+  // (attribute aLight) that the material adds as a warm emissive glow.
+  let windowSets = [];
+  let lastHour = null;
+  let smokeSources = [];
+  /** Fixed per house (by position): who lights up when; see windowLight(). */
+  function windowSeed(rec) {
+    const r = rng(Math.round(rec.x * 13 + rec.z * 7) + 11);
+    return [r(), r(), r()];
+  }
+
+  function lightWindows(mesh, recs) {
+    const geo = mesh.geometry.clone();                            // the cached one is shared
+    const level = new THREE.InstancedBufferAttribute(new Float32Array(recs.length), 1);
+    level.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aLight', level);
+    mesh.geometry = geo;
+    mesh.userData.dispose = () => geo.dispose();
+    glowing(mesh.material);
+    const seeds = recs.map(windowSeed);
+    windowSets.push({ level, seeds });
+  }
+
+  function glowing(material) {
+    if (material.userData.glow) return;
+    material.userData.glow = true;
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aLight;\nvarying float vLight;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvLight = aLight;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vLight;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+\ttotalEmissiveRadiance += vec3(1.0, 0.4, 0.1) * ${WINDOW_GLOW.toFixed(1)} * vLight;`);
+    };
+    material.customProgramCacheKey = () => 'window-glow';
+  }
+
+  function setWindowLights(hour) {
+    for (const { level, seeds } of windowSets) {
+      for (let i = 0; i < seeds.length; i++) level.array[i] = windowLight(hour, seeds[i]);
+      level.needsUpdate = true;
+    }
+  }
+
+  let clock = 0;
+  const smokeTint = new THREE.Color();
+  /**
+   * Per frame: smoke, sails, post mills turning (slowly) into the wind, and,
+   * given the time of day, window lights and the smoke's colour.
+   * sky: { hour, light } (light 0 at night .. 1 by day)
+   */
+  world.update = (dt, sky = null) => {
+    clock += dt;
+    const { from, speed } = normWind(world.model?.wind);
+    if (sky) {
+      smokeTint.lerpColors(SMOKE_NIGHT, SMOKE_DAY, sky.light);
+      if (lastHour === null || Math.abs(sky.hour - lastHour) > 0.004) {   // about every 15 game seconds
+        setWindowLights(sky.hour);
+        world.smoke?.userData.setFire(smokeSources.map((e) => hearth(sky.hour, e.fireSeed, windowLight(sky.hour, e.house))));
+        lastHour = sky.hour;
+      }
+    }
+    const opacity = sky ? THREE.MathUtils.lerp(SMOKE_OPACITY.night, SMOKE_OPACITY.day, sky.light) : 1;
+    world.smoke?.userData.update(clock, windVector(from), speed, sky && smokeTint, opacity);
+    const target = -(faceWindRot(from) * Math.PI) / 180;
+    for (const mill of world.windmills) {
+      const diff = Math.atan2(Math.sin(target - mill.rotation.y), Math.cos(target - mill.rotation.y));
+      mill.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), MILL_TURN * dt);
+    }
+    for (const sails of world.mills) sails.rotation.x += dt * speed * SAIL_SPIN;
+  };
+
   // ---------------------------------------------------------------- rebuild
-  const ALL = ['canals', 'rivers', 'walls', 'roads', 'rows', 'bridges', 'landmarks'];
+  const ALL = ['canals', 'rivers', 'walls', 'roads', 'rows', 'bridges', 'landmarks', 'gardens'];
   /** Rebuild what depends on the changed kinds (default: everything). */
   world.rebuild = (kinds = ALL) => {
     const k = new Set(kinds);
@@ -381,10 +895,13 @@ export function createWorld({ layers, assets, layout, mapTex, renderer }) {
     if (k.has('roads') || k.has('canals') || k.has('rivers')) buildRoads();
     if (k.has('bridges')) buildBridges();
     if (k.has('landmarks')) buildLandmarks();
+    if (k.has('gardens') || k.has('canals') || k.has('rivers')) buildGardens();   // water cuts gardens
     buildPlaced();
     world.lastBuildMs = Math.round(performance.now() - t0);
     for (const fn of listeners) fn(k);
   };
+
+  buildGround();
 
   world.setModel = (model) => {
     world.model = model;

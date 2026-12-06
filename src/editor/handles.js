@@ -7,6 +7,9 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { offsetPolyline, segmentsOf } from '../scene/geometry.js';
 
+/** Overlays float this far above the ground. */
+export const LIFT = 0.6;
+
 export const COLORS = {
   walls: '#ffd400',
   canals: '#2f8fff',
@@ -16,6 +19,7 @@ export const COLORS = {
   rows: '#4fe36a',
   bridges: '#ff9f1a',
   landmarks: '#ff3df0',
+  gardens: '#b5e655',
   placeholder: '#b98cff',
   selection: '#ffffff',
   preview: '#ff5a36',
@@ -25,6 +29,7 @@ export const COLORS = {
 export function shapeOf(kind, item) {
   if (kind === 'rivers') return { pts: item.polygon, closed: true };
   if (kind === 'walls') return { pts: item.points, closed: !!item.closed };
+  if (kind === 'gardens') return { pts: item.polygon, closed: true };
   return { pts: item.points, closed: false };
 }
 
@@ -40,6 +45,12 @@ export function rectOf(kind, item) {
   return { corners, hx, hz, ux, uz };
 }
 
+/** Tip of the +X pointer of a bridge or landmark: drag it to rotate. */
+export function pointerTip(kind, item) {
+  const { hx, ux, uz } = rectOf(kind, item);
+  return [item.pos[0] + ux * (hx + 4), item.pos[1] + uz * (hx + 4)];
+}
+
 /** Line segments [ax, az, bx, bz, color] drawn for an item. */
 export function itemSegments(kind, item) {
   const out = [];
@@ -49,8 +60,9 @@ export function itemSegments(kind, item) {
     const color = kind === 'bridges' ? COLORS.bridges : item.asset ? COLORS.landmarks : COLORS.placeholder;
     add(segmentsOf(corners, true), color);
     const [x, z] = item.pos;
-    // +X direction (landmark front / bridge span direction)
-    add([[x, z, x + ux * (hx + 4), z + uz * (hx + 4)]], color);
+    // +X direction (landmark front / bridge span direction); its tip is the rotate handle
+    const [tx, tz] = pointerTip(kind, item);
+    add([[x, z, tx, tz]], color);
     if (kind === 'landmarks' && !item.asset) add(segmentsOf([corners[0], corners[2]]).concat(segmentsOf([corners[1], corners[3]])), color);
     return out;
   }
@@ -78,8 +90,8 @@ export function itemSegments(kind, item) {
   return out;
 }
 
-export function createOverlay({ H, renderer }) {
-  const Y = H + 0.6;
+export function createOverlay({ renderer, groundY }) {
+  const y = (x, z) => groundY(x, z) + LIFT;
   const group = new THREE.Group();
   group.renderOrder = 20;
   const size = renderer.getSize(new THREE.Vector2());
@@ -110,7 +122,7 @@ export function createOverlay({ H, renderer }) {
     const pos = new Float32Array(segs.length * 6);
     const col = new Float32Array(segs.length * 6);
     segs.forEach(([ax, az, bx, bz, c], i) => {
-      pos.set([ax, Y, az, bx, Y, bz], i * 6);
+      pos.set([ax, y(ax, az), az, bx, y(bx, bz), bz], i * 6);
       color.set(c);
       col.set([color.r, color.g, color.b, color.r, color.g, color.b], i * 6);
     });
@@ -134,7 +146,7 @@ export function createOverlay({ H, renderer }) {
   const setPoints = (p, pts) => {
     p.geometry.dispose();
     p.geometry = new THREE.BufferGeometry().setAttribute('position',
-      new THREE.BufferAttribute(new Float32Array(pts.flatMap(([x, z]) => [x, Y + 0.1, z])), 3));
+      new THREE.BufferAttribute(new Float32Array(pts.flatMap(([x, z]) => [x, y(x, z) + 0.1, z])), 3));
     p.visible = pts.length > 0;
   };
 
@@ -142,7 +154,7 @@ export function createOverlay({ H, renderer }) {
     group,
     drawAll(model) {
       const segs = [];
-      for (const kind of ['rivers', 'canals', 'walls', 'roads', 'rows', 'bridges', 'landmarks']) {
+      for (const kind of ['rivers', 'gardens', 'canals', 'walls', 'roads', 'rows', 'bridges', 'landmarks']) {
         for (const item of model[kind]) segs.push(...itemSegments(kind, item));
       }
       setSegments(all, segs);

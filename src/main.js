@@ -5,6 +5,9 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer
 import { createDebug } from './debug.js';
 import { createWorld, HOUSE_VARIANTS } from './scene/build.js';
 import { migrate, seedFromLayout } from './scene/model.js';
+import { normWind, compass, beaufort } from './scene/wind.js';
+import { createDayNight } from './scene/daynight.js';
+import { DAY_SECONDS, clockText } from './scene/sun.js';
 
 const ASSETS = 'public/assets/';
 const LANDMARK_ASSETS = ['church', 'townhall', 'gate', 'tower', 'windmill', 'ship', 'boat'];
@@ -40,7 +43,8 @@ controls.minDistance = 30;
 controls.maxDistance = 3500;
 controls.target.set(0, 0, 50);
 
-scene.add(new THREE.HemisphereLight('#e8eef2', '#8a7a5a', 1.3));
+const hemi = new THREE.HemisphereLight('#e8eef2', '#8a7a5a', 1.3);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
 sun.position.set(-700, 900, 500);
 sun.castShadow = true;
@@ -58,15 +62,33 @@ const layers = {
   roads: new THREE.Group(),
   bridges: new THREE.Group(),
   trees: new THREE.Group(),
+  gardens: new THREE.Group(),
   labels: new THREE.Group(),
-  terrain: new THREE.Group(),     // land, quays, surroundings, canal bed (+ water)
+  terrain: new THREE.Group(),     // land, quays, surroundings, canal bed
 };
 Object.values(layers).forEach((g) => scene.add(g));
-layers.terrain.add(layers.water); // hiding the terrain hides the water too
 
 // ------------------------------------------------------------------ loading
 const gltfLoader = new GLTFLoader();
 const loadGLB = (name) => gltfLoader.loadAsync(`${ASSETS}${name}.glb`).then((g) => [name, g.scene]);
+
+/** Ground heights (blender/terrain.py); without them the land is flat. */
+async function loadTerrain() {
+  const res = await fetch('public/data/terrain.json', { cache: 'no-store' });
+  return res.ok ? res.json() : null;
+}
+
+const RELIEF_KEY = 'gouda-relief';
+const reliefInput = document.querySelector('[data-relief]');
+const reliefOut = document.querySelector('[data-relief-value]');
+function storedRelief() {
+  try {
+    const v = Number(localStorage.getItem(RELIEF_KEY));
+    return localStorage.getItem(RELIEF_KEY) !== null && v >= 0 && v <= 5 ? v : 1;
+  } catch {
+    return 1;
+  }
+}
 
 async function loadSceneFile() {
   const res = await fetch('public/data/scene.json', { cache: 'no-store' });
@@ -75,14 +97,25 @@ async function loadSceneFile() {
 }
 
 async function load() {
-  const [layout, mapTex, assetList, sceneFile] = await Promise.all([
+  const [layout, mapTex, assetList, sceneFile, terrainData] = await Promise.all([
     fetch('public/data/layout.json', { cache: 'no-store' }).then((r) => r.json()),
     new THREE.TextureLoader().loadAsync('public/textures/map.jpg'),
     Promise.all([...HOUSE_VARIANTS, ...LANDMARK_ASSETS, 'tree', 'wall_segment', 'bridge'].map(loadGLB)),
     loadSceneFile().catch(() => null),
+    loadTerrain().catch(() => null),
   ]);
   const assets = Object.fromEntries(assetList);
-  const world = createWorld({ layers, assets, layout, mapTex, renderer });
+  const relief = storedRelief();
+  const world = createWorld({ layers, assets, layout, mapTex, renderer, terrainData, relief });
+  reliefInput.value = relief;
+  reliefOut.textContent = `×${relief}`;
+  reliefInput.disabled = !terrainData;
+  reliefInput.addEventListener('input', () => { reliefOut.textContent = `×${reliefInput.value}`; });
+  reliefInput.addEventListener('change', () => {
+    const r = Number(reliefInput.value);
+    try { localStorage.setItem(RELIEF_KEY, String(r)); } catch { /* private mode */ }
+    world.setRelief(r);
+  });
   world.assets = assets;
   world.layout = layout;
   world.source = sceneFile ? 'scene.json' : 'map analysis (no scene.json yet)';
@@ -91,8 +124,68 @@ async function load() {
     statusEl.textContent = `${c.houses} houses · ${world.model.landmarks.length} landmarks · ${c.trees} trees`;
   });
   world.on((kinds) => { if (kinds.has('landmarks')) refreshPlaces(world); });
+  world.on(() => showWind(world));
+  bindWind(world);
   world.setModel(sceneFile ? migrate(sceneFile) : seedFromLayout(layout));
   return world;
+}
+
+// ------------------------------------------------------------------ time of day
+// A full day takes DAY_SECONDS (10 minutes). ?time=21.5 starts at 21:30.
+const dayNight = createDayNight({ scene, sun, hemi });
+const timeInput = document.querySelector('[data-time]');
+const timeOut = document.querySelector('[data-time-value]');
+const timePlay = document.querySelector('[data-time-play]');
+const startHour = Number(new URLSearchParams(location.search).get('time'));
+const time = { hour: Number.isFinite(startHour) && startHour > 0 ? startHour % 24 : 10, running: true, scrubbing: false };
+
+function showTime() {
+  timeOut.textContent = clockText(time.hour);
+  if (!time.scrubbing) timeInput.value = time.hour;
+  timePlay.textContent = time.running ? '❚❚' : '▶';
+  timePlay.title = time.running ? 'Pause the clock' : 'Run the clock';
+}
+timeInput.addEventListener('pointerdown', () => { time.scrubbing = true; });
+window.addEventListener('pointerup', () => { time.scrubbing = false; });
+timeInput.addEventListener('input', () => { time.hour = Number(timeInput.value); showTime(); });
+timePlay.addEventListener('click', () => { time.running = !time.running; showTime(); });
+showTime();
+
+/** Advance the clock by dt seconds and light the scene for it. */
+function tickTime(dt) {
+  if (time.running && !time.scrubbing) time.hour = (time.hour + (dt * 24) / DAY_SECONDS) % 24;
+  const sky = dayNight(time.hour);
+  showTime();
+  return { hour: time.hour, light: sky.light };
+}
+
+// ------------------------------------------------------------------ wind
+const windFrom = document.querySelector('[data-wind-from]');
+const windSpeed = document.querySelector('[data-wind-speed]');
+const windFromOut = document.querySelector('[data-wind-from-value]');
+const windSpeedOut = document.querySelector('[data-wind-speed-value]');
+const windArrow = document.querySelector('.wind-arrow');
+const windBft = document.querySelector('[data-wind-bft]');
+
+function showWind(world) {
+  const { from, speed } = normWind(world.model?.wind);
+  windFrom.value = from;
+  windSpeed.value = speed;
+  windFromOut.textContent = `${compass(from)} ${from}°`;
+  windSpeedOut.textContent = `${speed} m/s`;
+  windBft.textContent = `Bft ${beaufort(speed)}`;
+  windArrow.style.transform = `rotate(${from + 180}deg)`;   // points where the wind goes
+}
+
+/** The wind is part of the scene: live here, saved with the scene from the editor. */
+function bindWind(world) {
+  const set = () => {
+    world.model.wind = normWind({ from: Number(windFrom.value), speed: Number(windSpeed.value) });
+    showWind(world);
+    app.editor?.markDirty();
+  };
+  windFrom.addEventListener('input', set);
+  windSpeed.addEventListener('input', set);
 }
 
 // ------------------------------------------------------------------ places
@@ -144,13 +237,15 @@ function applyDeepLink(world) {
 }
 
 // ------------------------------------------------------------------ UI
+/** Show or hide a layer as its checkbox says. */
+function applyLayer(input) {
+  const layer = layers[input.dataset.layer];
+  if (layer.userData.toggle) layer.userData.toggle(input.checked);
+  else layer.visible = input.checked;
+  if (input.dataset.layer === 'labels') labelRenderer.domElement.style.display = input.checked ? '' : 'none';
+}
 document.querySelectorAll('[data-layer]').forEach((input) => {
-  input.addEventListener('change', () => {
-    const layer = layers[input.dataset.layer];
-    if (layer.userData.toggle) layer.userData.toggle(input.checked);
-    else layer.visible = input.checked;
-    if (input.dataset.layer === 'labels') labelRenderer.domElement.style.display = input.checked ? '' : 'none';
-  });
+  input.addEventListener('change', () => applyLayer(input));
 });
 
 window.addEventListener('resize', () => {
@@ -167,6 +262,7 @@ window.gouda = app;     // handy from the browser console (and for automated che
 
 load().then((world) => {
   app.world = world;
+  document.querySelectorAll('[data-layer]').forEach(applyLayer);   // start as the checkboxes say
   applyDeepLink(world);
   const debug = createDebug({ ...app, world });
   const editButton = document.querySelector('[data-edit]');
@@ -186,7 +282,7 @@ load().then((world) => {
     const dt = clock.getDelta();
     debug.update(dt);
     editor?.update(dt);
-    for (const s of world.mills) s.rotation.x += dt * 0.8;
+    world.update(dt, tickTime(dt));
     if (flight) {
       flight.t = Math.min(1, flight.t + dt / 1.6);
       const k = flight.t * flight.t * (3 - 2 * flight.t);

@@ -5,7 +5,9 @@
 //  * click copies the source pixel coordinates, e.g. "(4352, 2638)"
 //  * overlays: canal centre lines and widths, city wall outline and vertices,
 //    landmark clearance boxes and +X axes, map frame, a 500 px source grid
-//  * ground texture: historic map or colour classification (classes.png)
+//  * ground texture: historic map, colour classification (classes.png) or the
+//    terrain heights (terrain.jpg, from blender/terrain.py)
+//  * cursor readout includes the ground height in m NAP
 //  * render stats
 //
 // Enable with the "Debug" checkbox, or open the page with ?debug.
@@ -27,11 +29,14 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
 
   // ---------------------------------------------------------------- overlays
   const Y = H + 0.4;
+  const lift = Y - H;          // overlays float this far above the ground
   const lineMat = (color) => new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true });
 
-  function segments(pairs, color, y = Y) {
+  /** Line segments [ax, az, bx, bz] dy above the ground. */
+  function segments(pairs, color, dy = lift) {
+    const g0 = world.groundY;
     const pos = new Float32Array(pairs.length * 6);
-    pairs.forEach(([ax, az, bx, bz], i) => pos.set([ax, y, az, bx, y, bz], i * 6));
+    pairs.forEach(([ax, az, bx, bz], i) => pos.set([ax, g0(ax, az) + dy, az, bx, g0(bx, bz) + dy, bz], i * 6));
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const l = new THREE.LineSegments(g, lineMat(color));
@@ -67,8 +72,8 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
       const nz = ((bx - ax) / len) * (w / 2);
       banks.push([ax + nx, az + nz, bx + nx, bz + nz], [ax - nx, az - nz, bx - nx, bz - nz]);
     }
-    overlays.add(segments(canals.map(([ax, az, bx, bz]) => [ax, az, bx, bz]), '#ff2a2a', Y - 1.6));
-    overlays.add(segments(banks, '#2ad4ff', H + 0.2));
+    overlays.add(segments(canals.map(([ax, az, bx, bz]) => [ax, az, bx, bz]), '#ff2a2a', lift - 1.6));
+    overlays.add(segments(banks, '#2ad4ff', 0.2));
 
     // city walls (yellow) with vertex dots
     for (const wall of model.walls) {
@@ -76,7 +81,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
       const n = wall.closed ? pts.length : pts.length - 1;
       overlays.add(segments(Array.from({ length: n }, (_, i) => [...pts[i], ...pts[(i + 1) % pts.length]]), '#ffd400'));
       const dots = new THREE.Points(
-        new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts.flatMap(([x, z]) => [x, Y, z])), 3)),
+        new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts.flatMap(([x, z]) => [x, world.groundY(x, z) + lift, z])), 3)),
         new THREE.PointsMaterial({ color: '#ffd400', size: 6, sizeAttenuation: false, depthTest: false }),
       );
       dots.renderOrder = 11;
@@ -92,11 +97,12 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
     for (const lm of model.landmarks) {
       const [x, z] = lm.pos;
       const r = THREE.MathUtils.degToRad(lm.rot);
-      const arrow = new THREE.ArrowHelper(new THREE.Vector3(Math.cos(r), 0, Math.sin(r)), new THREE.Vector3(x, Y, z), 25, 0xff3df0, 8, 5);
+      const gy = world.groundY(x, z);
+      const arrow = new THREE.ArrowHelper(new THREE.Vector3(Math.cos(r), 0, Math.sin(r)), new THREE.Vector3(x, gy + lift, z), 25, 0xff3df0, 8, 5);
       arrow.traverse((o) => { if (o.material) { o.material.depthTest = false; o.renderOrder = 12; } });
       overlays.add(arrow);
       const [px, py] = toPx(x, z);
-      label(`${lm.name} · ${lm.asset || 'placeholder'} · (${px}, ${py}) · ${lm.rot}°`, x, H + 12, z, 'debug-label', overlays);
+      label(`${lm.name} · ${lm.asset || 'placeholder'} · (${px}, ${py}) · ${lm.rot}°`, x, gy + 12, z, 'debug-label', overlays);
     }
   }
 
@@ -116,7 +122,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
     grid.push([x0, gz, x1, gz]);
     label(`y ${py}`, x0 - 20, Y, gz, 'debug-label debug-grid');
   }
-  const gridLines = segments(grid, '#000000', Y - 0.2);
+  const gridLines = segments(grid, '#000000', lift - 0.2);
   gridLines.material.opacity = 0.35;
   group.add(gridLines);
 
@@ -144,6 +150,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
       <select class="debug-ground">
         <option value="map">Historic map</option>
         <option value="classes">Classification</option>
+        <option value="terrain">Terrain heights (2006)</option>
       </select>
     </label>
     <p class="debug-legend">
@@ -160,18 +167,18 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
   const statsEl = panel.querySelector('.debug-stats');
   const hint = panel.querySelector('.debug-hint');
 
-  let classesTex = null;
+  const groundTex = {};
+  const GROUND_FILES = { classes: 'public/textures/classes.png', terrain: 'public/textures/terrain.jpg' };
   panel.querySelector('.debug-ground').addEventListener('change', async (e) => {
-    if (e.target.value === 'classes') {
-      if (!classesTex) {
-        classesTex = await new THREE.TextureLoader().loadAsync('public/textures/classes.png');
-        classesTex.colorSpace = THREE.SRGBColorSpace;
-        classesTex.magFilter = THREE.NearestFilter;
-      }
-      world.setGroundTexture(classesTex);
-    } else {
-      world.setGroundTexture(null);
+    const which = e.target.value;
+    if (!GROUND_FILES[which]) return world.setGroundTexture(null);
+    if (!groundTex[which]) {
+      const tex = await new THREE.TextureLoader().loadAsync(GROUND_FILES[which]);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      if (which === 'classes') tex.magFilter = THREE.NearestFilter;
+      groundTex[which] = tex;
     }
+    world.setGroundTexture(groundTex[which]);
   });
 
   // ---------------------------------------------------------------- picking
@@ -189,6 +196,24 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
   world.on(refresh);
 
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -H);
+  const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  /** Where the ray meets the ground: a plane at the ground height there, iterated. */
+  function groundPoint(ray) {
+    let p = null;
+    let y = H;
+    for (let i = 0; i < 6; i++) {
+      groundPlane.constant = -y;
+      const q = ray.intersectPlane(groundPlane, new THREE.Vector3());
+      if (!q) break;
+      p = q;
+      const ny = world.groundY(q.x, q.z);
+      if (Math.abs(ny - y) < 0.01) break;
+      y = ny;
+    }
+    if (p) p.y = world.groundY(p.x, p.z);
+    return p;
+  }
   const shown = (o) => {
     for (; o; o = o.parent) if (!o.visible) return false;
     return true;
@@ -215,11 +240,23 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
     const hits = raycaster.intersectObjects(targets, true).filter((h) => shown(h.object));
     marker.visible = false;
     houseBox.visible = false;
-    // ground point: land/water if shown, else a flat plane at quay height
-    let groundHit = hits.find((h) => landMeshes.includes(h.object) || h.object === water);
-    if (!groundHit) {
-      const pt = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
-      if (pt) groundHit = { point: pt, object: null };
+    // ground point: the terrain on land, the water surface elsewhere, unless a
+    // quay wall is in front; with the terrain hidden, the bare ground height
+    const ray = raycaster.ray;
+    let groundHit = null;
+    const onGround = groundPoint(ray);
+    if (!shown(world.groundMesh)) {
+      if (onGround) groundHit = { point: onGround, surface: '(terrain hidden)' };
+    } else {
+      if (onGround && world.isLand(onGround.x, onGround.z)) groundHit = { point: onGround, surface: 'land' };
+      else {
+        const w = ray.intersectPlane(waterPlane, new THREE.Vector3());
+        if (w) groundHit = { point: w, surface: 'water' };
+      }
+      const quayHit = hits.find((h) => landMeshes.includes(h.object));
+      if (quayHit && (!groundHit || quayHit.distance < ray.origin.distanceTo(groundHit.point))) {
+        groundHit = { point: quayHit.point, surface: 'quay wall' };
+      }
     }
     if (!groundHit) {
       readout.textContent = 'Outside the map.';
@@ -231,12 +268,14 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
     lastPx = [px, py];
     marker.position.set(p.x, p.y + 0.3, p.z);
     marker.visible = true;
-    const surface = !groundHit.object ? '(terrain hidden)'
-      : groundHit.object === water ? 'water' : (p.y > H - 0.05 ? 'land' : 'quay wall');
+    const { surface } = groundHit;
+    const nap = world.terrain.nap(p.x, p.z);
     const lines = [
       `world   x ${p.x.toFixed(1)} m   z ${p.z.toFixed(1)} m`,
       `source  (${px}, ${py}) px`,
       `surface ${surface}`,
+      surface === 'water' ? 'ground  (water, 0 m)' : nap === null ? 'ground  flat (no terrain.json)'
+        : `ground  ${nap >= 0 ? '+' : ''}${nap.toFixed(2)} m NAP (2006) · y ${world.groundY(p.x, p.z).toFixed(2)} · relief ×${world.terrain.relief}`,
     ];
 
     const top = hits[0] || { object: {} };

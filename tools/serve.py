@@ -30,7 +30,7 @@ SCENE = os.path.join(DATA, 'scene.json')
 HISTORY = os.path.join(DATA, 'history')
 KEEP = 50
 MAX_BYTES = 20 * 1024 * 1024
-KINDS = ('walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks')
+KINDS = ('walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks', 'gardens')
 
 
 def validate(scene):
@@ -39,7 +39,7 @@ def validate(scene):
     if scene.get('version') != 1:
         return 'unknown version %r' % scene.get('version')
     for kind in KINDS:
-        items = scene.get(kind)
+        items = scene.get(kind, [])     # kinds added later may be missing from older pages
         if not isinstance(items, list):
             return '%s is not a list' % kind
         ids = [it.get('id') for it in items if isinstance(it, dict)]

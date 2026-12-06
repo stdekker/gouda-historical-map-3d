@@ -8,9 +8,9 @@
 // --------------------------------------------------------------- house sizes
 // Mirrors blender/house_specs.py: depth along +X, width, wall height, roof height.
 export const HOUSES = {
-  house_a: [9.0, 6.0, 7.0, 5.0],
-  house_b: [10.0, 6.5, 9.5, 5.5],
-  house_c: [8.0, 7.5, 5.5, 4.5],
+  house_a: [9.0, 6.0, 4.0, 5.0],
+  house_b: [10.0, 6.5, 7.0, 5.5],
+  house_c: [8.0, 7.5, 3.8, 4.6],
 };
 export const VARIANTS = Object.keys(HOUSES);
 export const ROOF_OVERHANG = 0.35;

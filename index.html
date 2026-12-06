@@ -22,17 +22,43 @@
     <p class="source">After Joan Blaeu's town plan. Placeholder geometry.</p>
     <fieldset>
       <legend>Layers</legend>
-      <label><input type="checkbox" data-layer="map" checked> Historic map</label>
-      <label><input type="checkbox" data-layer="terrain" checked> Water &amp; terrain</label>
+      <label><input type="checkbox" data-layer="map"> Historic map</label>
+      <label><input type="checkbox" data-layer="terrain" checked> Terrain</label>
       <label><input type="checkbox" data-layer="water" checked> Water</label>
       <label><input type="checkbox" data-layer="houses" checked> Houses</label>
       <label><input type="checkbox" data-layer="landmarks" checked> Landmarks</label>
       <label><input type="checkbox" data-layer="walls" checked> City wall</label>
       <label><input type="checkbox" data-layer="roads" checked> Roads</label>
       <label><input type="checkbox" data-layer="bridges" checked> Bridges</label>
+      <label><input type="checkbox" data-layer="gardens" checked> Gardens</label>
       <label><input type="checkbox" data-layer="trees" checked> Trees</label>
       <label><input type="checkbox" data-layer="labels" checked> Labels</label>
       <label><input type="checkbox" data-debug> Debug</label>
+    </fieldset>
+    <fieldset class="relief">
+      <legend>Terrain relief</legend>
+      <label title="Ground height from the 2006 elevation map (m NAP); 0 = flat">
+        <input type="range" min="0" max="5" step="0.5" value="1" data-relief>
+        <output data-relief-value>×1</output>
+      </label>
+    </fieldset>
+    <fieldset class="time">
+      <legend>Time <output data-time-value>10:00</output></legend>
+      <label title="Time of day: a full day takes 10 minutes">
+        <input type="range" min="0" max="24" step="0.05" value="10" data-time>
+        <button type="button" data-time-play title="Pause the clock">❚❚</button>
+      </label>
+    </fieldset>
+    <fieldset class="wind">
+      <legend>Wind <span class="wind-arrow" aria-hidden="true">↑</span> <span data-wind-bft></span></legend>
+      <label title="Direction the wind blows from (map north is up)">
+        <input type="range" min="0" max="355" step="5" value="225" data-wind-from>
+        <output data-wind-from-value>SW 225°</output>
+      </label>
+      <label title="Wind speed: smoke drift, sail speed">
+        <input type="range" min="0" max="15" step="0.5" value="5" data-wind-speed>
+        <output data-wind-speed-value>5 m/s</output>
+      </label>
     </fieldset>
     <fieldset>
       <legend>Go to</legend>
