@@ -1,19 +1,21 @@
-// In-browser scene editor: walls, canals, roads, house rows, bridges and
-// (placeholder) landmarks. Edits public/data/scene.json through tools/serve.py.
+// In-browser scene editor: walls, canals, roads, house rows, bridges,
+// (placeholder) landmarks, gardens and trees. Edits public/data/scene.local.json
+// through tools/serve.py.
 //
-// Tools: V select · W wall · C canal · R road · H house row · B bridge · L landmark · G garden
+// Tools: V select · W wall · C canal · R road · H house row · B bridge · L landmark · G garden · E tree
 // Drawing: click adds a point (snaps to vertices within 4 m; hold Alt to not
 // snap), Enter or double-click finishes, Backspace removes the last point, Esc
 // cancels. Select: drag vertices, drag the small midpoints to insert one, drag
-// bridges/landmarks; Delete removes the hovered vertex or the selection;
+// bridges/landmarks/trees; Delete removes the hovered vertex or the selection;
 // [ and ] rotate (Shift: 15 deg), or drag the tip of the pointer (Shift snaps to 15 deg). T toggles a top-down view. Ctrl+Z / Ctrl+Y undo
 // and redo, Ctrl+S saves.
 
 import * as THREE from 'three';
-import { create, seedFromLayout, migrate, validate } from '../scene/model.js';
+import { create, seedFromLayout, migrate, validate, TREE_VARIANTS } from '../scene/model.js';
 import { nearestOnPolyline, quayRows, segmentsOf, pointInPolygon } from '../scene/geometry.js';
+import { towerPoint, towerAllowed } from '../scene/placement.js';
 import { ringArea } from '../scene/gardens.js';
-import { createOverlay, shapeOf, rectOf, pointerTip, LIFT } from './handles.js';
+import { createOverlay, shapeOf, rectOf, pointerTip, LIFT, treeRadius } from './handles.js';
 
 const TOOLS = [
   { id: 'select', key: 'v', label: 'Select', hint: 'Click an item to select it. Drag handles to move; drag the small midpoints to add a vertex; drag the tip of a building\'s pointer to rotate it (Shift: 15° steps).' },
@@ -23,13 +25,15 @@ const TOOLS = [
   { id: 'rows', key: 'h', label: 'House row', hint: 'Draw the facade line. Houses stand on the right of the drawing direction, gables facing the line (flip in the properties).' },
   { id: 'bridges', key: 'b', label: 'Bridge', hint: 'Click on a canal to place a bridge across it.' },
   { id: 'landmarks', key: 'l', label: 'Landmark', hint: 'Click to place a placeholder landmark; name it and pick a model later.' },
-  { id: 'gardens', key: 'g', label: 'Garden', hint: 'Click the corners of a garden; Enter or double-click to close it. It is cut into plots with paths; infill houses and the map\'s trees inside give way.' },
+  { id: 'gardens', key: 'g', label: 'Garden', hint: 'Click the corners of a garden; Enter or double-click to close it. It is cut into plots with paths; infill houses and trees inside give way.' },
+  { id: 'trees', key: 'e', label: 'Tree', hint: 'Click to plant a linden; keep clicking to plant more. A new tree is the type last picked in the properties, else a random one. Trees on a house, road or water, or in a garden, are left out: grey with a cross.' },
 ];
 const SNAP = 4;            // m
 const PICK_PX = 8;         // screen distance for picking lines and handles
 const DRAFT_KEY = 'gouda-scene-draft';
 const MAX_UNDO = 100;
 const LINE_KINDS = ['walls', 'canals', 'rivers', 'roads', 'rows', 'gardens'];
+const TREE_LEFT_OUT = { garden: 'it stands in a garden', house: 'a house, wall, road or landmark is in the way', water: 'it stands in the water', frame: 'it is outside the map' };
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const deg = (rad) => Math.round((rad * 180) / Math.PI * 10) / 10;
@@ -41,6 +45,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
   const [CX, CY] = layout.centerPx;
   const toPx = (x, z) => [Math.round(x / M + CX), Math.round(z / M + CY)];
   const overlay = createOverlay({ renderer, groundY: world.groundY });
+  overlay.group.userData.overlay = true;
   scene3.add(overlay.group);
 
   const ed = {
@@ -108,16 +113,45 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
   const model = () => world.model;
   const find = (kind, id) => model()[kind].find((it) => it.id === id);
   const selected = () => (ed.sel ? find(ed.sel.kind, ed.sel.id) : null);
+  const towerSites = () => world.placement.towerSites.get(ed.sel.id);
+
+  function editTower(index, point) {
+    const wall = selected();
+    const sites = towerSites();
+    if (point) {
+      const active = world.placement.towers;
+      if (!towerAllowed(point, world.placement, active, active.indexOf(sites[index]))) {
+        message('Choose dry wall clear of landmarks and other towers.', 'warn');
+        refreshOverlay();
+        return;
+      }
+    }
+    change(['walls'], () => {
+      wall.towers = sites.map(p => p.map(r2));
+      if (point) wall.towers[index] = point.map(r2);
+      else wall.towers.splice(index, 1);
+      ed.sel.towerIndex = point ? index : null;
+    });
+    message(point ? 'Tower placed.' : 'Tower removed.');
+  }
 
   function refreshOverlay() {
-    overlay.drawAll(model());
+    const spans = ed.drag?.kind === 'walls' ? null : world.placement.wallSpans;
+    overlay.drawAll(model(), world.placement.treeRejects, spans);
     const item = selected();
-    overlay.drawSelection(ed.sel?.kind, item);
-    if (item && LINE_KINDS.includes(ed.sel.kind)) {
+    overlay.drawSelection(ed.sel?.kind, item, spans);
+    if (item && ed.sel.towers) {
+      const sites = towerSites();
+      const active = world.placement.towers;
+      overlay.setHandles(sites.filter(p => active.includes(p)), sites.filter(p => !active.includes(p)));
+      overlay.setHover(sites[ed.sel.towerIndex]);
+    } else if (item && ed.sel.kind === 'trees') {
+      overlay.setHandles([item.pos], []);
+    } else if (item && LINE_KINDS.includes(ed.sel.kind)) {
       const { pts, closed } = shapeOf(ed.sel.kind, item);
       overlay.setHandles(pts, segmentsOf(pts, closed).map(([ax, az, bx, bz]) => [(ax + bx) / 2, (az + bz) / 2]));
     } else if (item) {
-      overlay.setHandles([item.pos, pointerTip(ed.sel.kind, item)], []);
+      overlay.setHandles(item.asset === 'tower' ? [item.pos] : [item.pos, pointerTip(ed.sel.kind, item)], []);
     } else {
       overlay.setHandles([], []);
     }
@@ -149,6 +183,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
 
   /** Swap in a whole new model (undoable). */
   function replaceModel(next) {
+    if (ed.sel?.towers) select(null);
     undo.push(snapshot());
     redo.length = 0;
     world.setModel(next);
@@ -159,7 +194,11 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
   }
 
   function restore(json) {
-    world.setModel(migrate(JSON.parse(json)));
+    if (ed.sel?.towers) {
+      ed.sel.towerIndex = null;
+      message('');
+    }
+    world.setModel(migrate(JSON.parse(json), layout));
     if (ed.sel && !selected()) ed.sel = null;
     markDirty();
     refreshOverlay();
@@ -203,7 +242,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     if (err) return message(`Not saved: ${err}`, 'error');
     if (!ed.canSave) {
       download();
-      return message('No save server here, so scene.json was downloaded. Put it in public/data/, or run python3 tools/serve.py.', 'warn');
+      return message('Downloaded scene.json. Save it as public/data/scene.local.json and run python3 tools/serve.py.', 'warn');
     }
     try {
       const res = await fetch('api/scene', {
@@ -213,10 +252,11 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       if (!res.ok) throw new Error(out.error || res.statusText);
       ed.dirty = false;
       clearDraft();
-      world.source = 'scene.json';
+      world.source = 'scene.local.json';
+      $('.editor-source').textContent = 'Local map saved. The shared scene.json is unchanged.';
       stateEl.textContent = 'saved';
       document.title = 'Gouda ca. 1650';
-      message(`Saved public/data/scene.json${out.backup ? ` (previous version in ${out.backup})` : ''}.`, 'ok');
+      message(`Saved public/data/scene.local.json${out.backup ? ` (previous version in ${out.backup})` : ''}.`, 'ok');
     } catch (e) {
       message(`Save failed: ${e.message}. Your edits are kept as a draft in this browser.`, 'error');
     }
@@ -226,7 +266,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     .then((r) => (r.ok ? r.json() : null)).then((j) => { ed.canSave = !!j?.save; })
     .catch(() => { ed.canSave = false; })
     .finally(() => {
-      $('.editor-source').textContent = `Scene loaded from ${world.source}. ${ed.canSave ? 'Saves go to public/data/scene.json.' : 'No save server: Save downloads the file.'}`;
+      $('.editor-source').textContent = `Scene loaded from ${world.source}. ${ed.canSave ? 'Saves stay local in scene.local.json.' : 'No save server: Save downloads the file.'}`;
     });
 
   // a draft left from an earlier session (cleared on every successful save)
@@ -237,7 +277,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       box.hidden = false;
       box.querySelector('p').textContent = `Unsaved edits from ${new Date(draft.at).toLocaleString()} are stored in this browser.`;
       box.querySelector('[data-act=restore]').onclick = () => {
-        replaceModel(migrate(draft.scene));
+        replaceModel(migrate(draft.scene, layout));
         box.hidden = true;
         message('Draft restored. Save to keep it.', 'ok');
       };
@@ -267,7 +307,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       plane.constant = -y;
       if (!raycaster.ray.intersectPlane(plane, hit)) break;
       p = [hit.x, hit.z];
-      const ny = world.groundY(hit.x, hit.z);
+      const ny = world.groundY(hit.x, hit.z) + (ed.sel?.towers ? LIFT : 0);
       if (Math.abs(ny - y) < 0.01) break;
       y = ny;
     }
@@ -312,6 +352,14 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     const item = selected();
     if (!item) return null;
     const kind = ed.sel.kind;
+    if (ed.sel.towers) {
+      let best = null;
+      towerSites().forEach((p, index) => {
+        const d = pxDist(e, p);
+        if (d < PICK_PX + 2 && (!best || d < best.d)) best = { type: 'tower', index, d };
+      });
+      return best;
+    }
     if (LINE_KINDS.includes(kind)) {
       const { pts, closed } = shapeOf(kind, item);
       let best = null;
@@ -326,7 +374,8 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       });
       return best;
     }
-    if (pxDist(e, pointerTip(kind, item)) < PICK_PX + 4) return { type: 'rotate' };
+    if (kind === 'trees') return onTree(e, ground, item) ? { type: 'body' } : null;
+    if (item.asset !== 'tower' && pxDist(e, pointerTip(kind, item)) < PICK_PX + 4) return { type: 'rotate' };
     if (ground && insideRect(kind, item, ground)) return { type: 'body' };
     return null;
   }
@@ -336,6 +385,23 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     const dx = x - item.pos[0];
     const dz = z - item.pos[1];
     return Math.abs(dx * ux + dz * uz) <= Math.max(hx, 4) && Math.abs(-dx * uz + dz * ux) <= Math.max(hz, 4);
+  }
+
+  /** Is the cursor on a tree: inside its crown, or (loose) within a few pixels of its centre, for when zoomed out? */
+  function onTree(e, ground, t, loose = true) {
+    if (ground && Math.hypot(t.pos[0] - ground[0], t.pos[1] - ground[1]) <= treeRadius(t)) return true;
+    return loose && pxDist(e, t.pos) < PICK_PX;
+  }
+
+  /** The tree under the cursor, nearest first. */
+  function treeAt(e, ground, loose) {
+    let best = null;
+    for (const t of model().trees) {
+      const d = Math.hypot(t.pos[0] - ground[0], t.pos[1] - ground[1]);
+      if (d > 60 || (best && d >= best.d) || !onTree(e, ground, t, loose)) continue;
+      best = { kind: 'trees', id: t.id, d };
+    }
+    return best;
   }
 
   /** The smallest bridge or landmark whose footprint holds the ground point. */
@@ -353,16 +419,29 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
   }
 
   /**
-   * The item under the cursor: bridges first (they sit on canals), then lines
-   * by screen distance, then landmark footprints.
+   * The item under the cursor: bridges first (they sit on canals), then a tree
+   * whose crown holds the cursor, then lines by screen distance, then trees
+   * near the cursor on screen, then landmark footprints, then gardens.
    */
   function itemAt(e, ground) {
     const bridge = ground && objectAt(['bridges'], ground);
     if (bridge) return bridge;
+    const tree = ground && treeAt(e, ground, false);
+    if (tree) return tree;
     let best = null;
     const rect = renderer.domElement.getBoundingClientRect();
     for (const kind of LINE_KINDS) {
       for (const item of model()[kind]) {
+        // A completely submerged path must still be selectable to move it back.
+        if (kind === 'walls' && world.placement.wallSpans.get(item.id)?.length) {
+          for (const [ax, az, bx, bz] of world.placement.wallSpans.get(item.id)) {
+            const a = screenOf([ax, az]), b = screenOf([bx, bz]);
+            if (!a || !b) continue;
+            const d = segDist(e.clientX, e.clientY, a, b);
+            if (d < PICK_PX && (!best || d < best.d)) best = { kind, id: item.id, d };
+          }
+          continue;
+        }
         const { pts, closed } = shapeOf(kind, item);
         const scr = pts.map(screenOf);
         const n = closed ? scr.length : scr.length - 1;
@@ -377,6 +456,8 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       }
     }
     if (best) return best;
+    const nearTree = ground && treeAt(e, ground, true);
+    if (nearTree) return nearTree;
     const landmark = ground && objectAt(['landmarks'], ground);
     if (landmark) return landmark;
     // inside a garden: the smallest one under the cursor
@@ -423,6 +504,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
   // ---------------------------------------------------------------- tools
   function setTool(id) {
     if (ed.drawing) cancelDrawing();
+    if (ed.sel?.towers) select(null);
     ed.tool = id;
     bar.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === id));
     hintEl.textContent = TOOLS.find((t) => t.id === id).hint;
@@ -430,6 +512,8 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
   }
 
   function select(sel) {
+    ed.hoverVertex = null;
+    overlay.setHover(null);
     ed.sel = sel;
     refreshOverlay();
     renderProps();
@@ -488,6 +572,16 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     select({ kind, id: item.id });
   }
 
+  /** Plant a tree (the tool stays on, to plant the next one). */
+  function plantTree(p) {
+    const tree = change(['trees'], () => create(model(), 'trees', {
+      pos: [r2(p[0]), r2(p[1])], scale: r2(0.8 + Math.random() * 0.4), variant: ed.treeVariant ?? Math.floor(Math.random() * TREE_VARIANTS.length),
+    }));
+    select({ kind: 'trees', id: tree.id });
+    const why = world.placement.treeRejects[tree.id];
+    message(why ? `Planted ${tree.id}, but it is left out: ${TREE_LEFT_OUT[why]}.` : `Planted ${tree.id}.`, why ? 'warn' : 'ok');
+  }
+
   // ---------------------------------------------------------------- pointer
   let down = null;
   let movePending = false;
@@ -499,10 +593,21 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     down = { x: e.clientX, y: e.clientY, ground };
     if (ed.tool !== 'select' || !ground) return;
     let h = handleAt(e, ground);
+    if (ed.sel?.towers) {
+      if (!h) return;
+      controls.enabled = false;
+      ed.sel.towerIndex = h.index;
+      ed.drag = { tower: true, index: h.index, item: selected() };
+      refreshOverlay();
+      renderProps();
+      return;
+    }
     if (!h) {
-      // pressing on an unselected bridge or landmark selects it and starts dragging it
+      // pressing on an unselected bridge, landmark or tree selects it and starts dragging it
       const hit = itemAt(e, ground);
-      if (!hit || (hit.kind !== 'bridges' && hit.kind !== 'landmarks')) return;
+      if (!hit || !['bridges', 'landmarks', 'trees'].includes(hit.kind)) return;
+      // a tree only near the cursor on screen (zoomed out) is selected on click, not dragged: the map pans
+      if (hit.kind === 'trees' && !onTree(e, ground, find('trees', hit.id), false)) return;
       select(hit);
       h = { type: 'body' };
     }
@@ -537,6 +642,10 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       cursorEl.textContent = `x ${ground[0].toFixed(1)}  z ${ground[1].toFixed(1)} m · source (${px}, ${py}) px`;
       const d = ed.drag;
       if (d) {
+        if (d.tower) {
+          overlay.setHover(towerPoint(d.item, ground));
+          return;
+        }
         if (d.rotate) {
           // the pointer follows the cursor around the item's centre
           const a = (Math.atan2(ground[1] - d.item.pos[1], ground[0] - d.item.pos[0]) * 180) / Math.PI;
@@ -560,11 +669,16 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       }
       if (ed.tool === 'select') {
         const h = handleAt(ev, ground);
+        if (ed.sel?.towers) {
+          overlay.setHover(towerSites()[h?.index ?? ed.sel.towerIndex]);
+          renderer.domElement.style.cursor = h ? 'grab' : 'crosshair';
+          return;
+        }
         ed.hoverVertex = h?.type === 'vertex' ? h.index : null;
         overlay.setHover(h?.type === 'rotate' ? pointerTip(ed.sel.kind, selected()) : h?.type === 'vertex' ? shapeOf(ed.sel.kind, selected()).pts[h.index] : null);
         renderer.domElement.style.cursor = h ? (h.type === 'body' ? 'move' : 'grab') : '';
       } else {
-        overlay.setHover(snapPoint(ground, ev));
+        overlay.setHover(ed.tool === 'trees' ? ground : snapPoint(ground, ev));
       }
     });
   }
@@ -575,6 +689,14 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     if (d) {
       ed.drag = null;
       controls.enabled = true;
+      if (d.tower) {
+        const ground = groundAt(e);
+        if (ed.sel?.towers && selected() === d.item && ground && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 3) {
+          editTower(d.index, towerPoint(d.item, ground));
+        }
+        down = null;
+        return;
+      }
       if (d.moved) {
         if (d.kind === 'bridges' && !d.rotate) snapBridge(d.item);
         undo.push(d.before);
@@ -593,10 +715,16 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     const ground = down.ground;
     down = null;
     if (!click || !ground) return;
-    if (ed.tool === 'select') {
+    if (ed.sel?.towers) {
+      const p = towerPoint(selected(), ground);
+      if (pxDist(e, p) < PICK_PX + 2) editTower(towerSites().length, p);
+      else message('Click the selected wall to add a tower. Esc exits tower editing.', 'warn');
+    } else if (ed.tool === 'select') {
       select(itemAt(e, ground));
     } else if (ed.tool === 'bridges' || ed.tool === 'landmarks') {
       placeAt(ed.tool, ground);
+    } else if (ed.tool === 'trees') {
+      plantTree(ground);
     } else {
       const p = snapPoint(ground, e);
       if (!ed.drawing) ed.drawing = { kind: ed.tool, points: [] };
@@ -622,6 +750,11 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     const item = selected();
     if (!item) return;
     const kind = ed.sel.kind;
+    if (ed.sel.towers) {
+      if (ed.sel.towerIndex != null) editTower(ed.sel.towerIndex, null);
+      else message('Select a tower first.', 'warn');
+      return;
+    }
     if (ed.hoverVertex != null && LINE_KINDS.includes(kind)) {
       const { pts, closed } = shapeOf(kind, item);
       if (pts.length <= (closed ? 3 : 2)) {
@@ -640,7 +773,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
 
   function rotateSelection(step) {
     const item = selected();
-    if (!item || !('rot' in item)) return;
+    if (!item || item.asset === 'tower' || !('rot' in item)) return;
     change([ed.sel.kind], () => { item.rot = normDeg(item.rot + step); });
   }
 
@@ -679,7 +812,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     const tool = TOOLS.find((t) => t.key === k);
     if (tool) { setTool(tool.id); return; }
     if (k === 't') toggleTopDown();
-    else if (k === 'escape') select(null);
+    else if (k === 'escape') select(ed.sel?.towers ? { kind: 'walls', id: ed.sel.id } : null);
     else if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSelection(); }
     else if (e.key === '[' || e.key === '{') rotateSelection(e.shiftKey ? -15 : -5);
     else if (e.key === ']' || e.key === '}') rotateSelection(e.shiftKey ? 15 : 5);
@@ -690,8 +823,15 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
   const num = (label, key, step = 0.5, extra = '') =>
     `<label>${label}<input type="number" step="${step}" data-key="${key}" ${extra}></label>`;
   const FIELDS = {
-    walls: () => `<label class="check"><input type="checkbox" data-key="closed"> Closed ring</label>
-      ${num('Height (m)', 'height')}${num('Thickness (m)', 'thickness', 0.1)}${num('Tower every (m)', 'towerSpacing', 5, 'min="0"')}`,
+    walls: (wall) => ed.sel.towers ? `
+      <p>Drag a square along the wall. Click the wall to add a tower. Small blue squares mark blocked towers.</p>
+      <button type="button" data-do="removeTower" ${ed.sel.towerIndex == null ? 'disabled' : ''}>Remove tower</button>
+      <button type="button" data-do="finishTowers">Done</button>` : `
+      <label class="check"><input type="checkbox" data-key="closed"> Closed ring</label>
+      ${num('Height (m)', 'height')}${num('Thickness (m)', 'thickness', 0.1)}
+      ${wall.towers ? '<button type="button" data-do="autoTowers">Restore automatic spacing</button>'
+        : num('Tower every (m)', 'towerSpacing', 5, 'min="0"')}
+      <button type="button" data-do="editTowers">Edit towers</button>`,
     canals: () => `${num('Width (m)', 'width', 0.5, 'min="1"')}
       <button type="button" data-do="quayRows">Add house rows on both quays</button>`,
     rivers: () => '<p class="muted">Natural water from the map analysis. Drag its vertices to reshape it.</p>',
@@ -713,12 +853,19 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       <label class="check"><input type="checkbox" data-key="hedge"> Hedge round the garden</label>
       ${num('Fruit trees (share of plots)', 'trees', 0.05, 'min="0" max="1"')}
       ${num('Seed', 'seed', 1)}<button type="button" data-do="reshuffle">Reshuffle plots</button>`,
-    landmarks: () => `<label>Name<input type="text" data-key="name"></label>
+    trees: (item) => {
+      const why = world.placement?.treeRejects[item.id];
+      return `<label>Linden<select data-key="variant">
+          ${['standard (egg)', 'old (broad)', 'young (slender)'].map((t, v) => `<option value="${v}">${'abc'[v]}: ${t}</option>`).join('')}</select></label>
+        ${num('Size ×', 'scale', 0.05, 'min="0.2" max="3"')}
+        ${why ? `<p class="muted">Left out of the scene: ${TREE_LEFT_OUT[why]}. Drag it somewhere free.</p>` : ''}`;
+    },
+    landmarks: (item) => `<label>Name<input type="text" data-key="name"></label>
       <label>Model<select data-key="asset"><option value="">placeholder</option>
-        ${Object.keys(world.assets).filter((a) => !/^house_|^tree$|^wall_segment$|^bridge$/.test(a))
+        ${Object.keys(world.assets).filter((a) => !/^house_|^tree$|^linde_|^wall_segment$|^bridge$/.test(a))
           .map((a) => `<option value="${a}">${a}</option>`).join('')}</select></label>
       <fieldset class="inline"><legend>Size (m)</legend>${num('w', 'size.0', 1, 'min="1"')}${num('d', 'size.1', 1, 'min="1"')}${num('h', 'size.2', 1, 'min="1"')}</fieldset>
-      ${num('Rotation (°)', 'rot', 5)}
+      ${item.asset === 'tower' ? '<p>Faces outward automatically.</p>' : num('Rotation (°)', 'rot', 5)}
       <label>Notes<textarea data-key="notes" rows="2" placeholder="What should go here?"></textarea></label>`,
   };
 
@@ -734,13 +881,13 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     if (!item) {
       propsEl.innerHTML = `<p class="muted">Nothing selected. ${model().rows.length} rows, ${model().canals.length} canals,
         ${model().roads.length} roads, ${model().bridges.length} bridges, ${model().landmarks.length} landmarks,
-        ${model().gardens.length} gardens.</p>`;
+        ${model().gardens.length} gardens, ${model().trees.length} trees.</p>`;
       return;
     }
     const kind = ed.sel.kind;
     const [px, py] = toPx(...(item.pos || shapeOf(kind, item).pts[0] || [0, 0]));
-    propsEl.innerHTML = `<h3>${item.id} <small>(${px}, ${py}) px</small></h3>${FIELDS[kind]()}
-      <div class="row-actions"><button type="button" data-do="zoom">Zoom to</button><button type="button" data-do="delete">Delete</button></div>`;
+    propsEl.innerHTML = `<h3>${item.id} <small>(${px}, ${py}) px</small></h3>${FIELDS[kind](item)}
+      ${ed.sel.towers ? '' : '<div class="row-actions"><button type="button" data-do="zoom">Zoom to</button><button type="button" data-do="delete">Delete</button></div>'}`;
     propsEl.querySelectorAll('[data-key]').forEach((input) => {
       const v = getPath(item, input.dataset.key);
       if (input.type === 'checkbox') input.checked = !!v;
@@ -753,6 +900,8 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
           if (!Number.isFinite(val)) return renderProps();
         }
         if (input.dataset.key === 'asset') val = val || null;
+        if (input.dataset.key === 'scale') val = Math.min(3, Math.max(0.2, val));
+        if (input.dataset.key === 'variant') ed.treeVariant = val = Number(val);   // new trees take the last one picked
         change([kind], () => {
           setPath(item, input.dataset.key, val);
           // a real model brings its own footprint (blender/landmarks.py CLEARANCE)
@@ -772,6 +921,13 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       }));
     });
     const act = {
+      editTowers: () => { setTool('select'); select({ kind, id: item.id, towers: true }); },
+      finishTowers: () => select({ kind, id: item.id }),
+      removeTower: () => deleteSelection(),
+      autoTowers: () => {
+        change([kind], () => { delete item.towers; });
+        message('Automatic tower spacing restored.');
+      },
       zoom: () => { const p = item.pos || shapeOf(kind, item).pts[0]; flyTo(p[0], p[1], 180); },
       delete: () => deleteSelection(),
       flip: () => change([kind], () => { item.side = item.side === 'left' ? 'right' : 'left'; }),

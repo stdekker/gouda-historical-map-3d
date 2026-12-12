@@ -1,5 +1,12 @@
 .work/
 public/data/history/
+public/data/scene.local.json
 __pycache__/
 *.blend1
 *.tmp
+*:Zone.Identifier
+.env
+.env.*
+!.env.example
+*.key
+*.pem

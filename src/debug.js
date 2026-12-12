@@ -22,6 +22,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
   const fromPx = (px, py) => [(px - CX) * M, (py - CY) * M];
 
   const group = new THREE.Group();
+  group.userData.overlay = true;
   group.visible = false;
   scene.add(group);
   const overlays = new THREE.Group();     // redrawn from the model after every rebuild
@@ -78,8 +79,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
     // city walls (yellow) with vertex dots
     for (const wall of model.walls) {
       const pts = wall.points;
-      const n = wall.closed ? pts.length : pts.length - 1;
-      overlays.add(segments(Array.from({ length: n }, (_, i) => [...pts[i], ...pts[(i + 1) % pts.length]]), '#ffd400'));
+      overlays.add(segments(world.placement.wallSpans.get(wall.id), '#ffd400'));
       const dots = new THREE.Points(
         new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts.flatMap(([x, z]) => [x, world.groundY(x, z) + lift, z])), 3)),
         new THREE.PointsMaterial({ color: '#ffd400', size: 6, sizeAttenuation: false, depthTest: false }),
@@ -362,6 +362,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
         `${(frames / acc).toFixed(0)} fps   ${info.calls} draw calls   ${(info.triangles / 1000).toFixed(0)}k tris`,
         `${world.counts.houses} houses  ${world.counts.trees} trees  ${world.model.landmarks.length} landmarks  ${world.model.bridges.length} bridges`,
         `${world.model.canals.length} canals (${canals.length} runs)  ${world.model.rows.length} rows  ${world.model.roads.length} roads  ${world.counts.towers} towers`,
+        `view + shadows: ${world.visibleCounts.houses} houses  ${world.visibleCounts.trees} trees  ${renderer.info.memory.geometries} geometries`,
         `last rebuild ${world.lastBuildMs} ms   scene from ${world.source}`,
         `view centre (${tx}, ${ty}) px  distance ${camera.position.distanceTo(t).toFixed(0)} m`,
       ].join('\n');

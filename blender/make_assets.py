@@ -11,7 +11,7 @@ Conventions (Blender, Z-up; the glTF exporter converts to Y-up):
   * windmill sails hang under an empty named "sails" (rotate around its local X)
   * materials are flat colours named after their role (wall, roof, stone...)
 """
-import bpy, bmesh, sys, os, math
+import bpy, bmesh, sys, os, math, random
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 OUT = os.path.abspath(args[0] if args else os.path.join(os.path.dirname(__file__), '..', 'public', 'assets'))
@@ -65,6 +65,10 @@ SHUTTER_GREEN = lambda: mat('shutter_green', srgb('#6c7a52'))
 SHUTTER_RED = lambda: mat('shutter_red', srgb('#7c3027'))
 DOOR_GREEN = lambda: mat('door_green', srgb('#2f4935'))
 IRON = lambda: mat('iron', srgb('#26282b'))           # wall anchors (not 'window': that glows at night)
+# lindens: two leaf shades (tinted per tree in the scene) and grey-brown bark
+FOLIAGE = lambda: mat('foliage', srgb('#5d8c3a'))
+FOLIAGE_DARK = lambda: mat('foliage_dark', srgb('#41682c'))
+BARK = lambda: mat('bark', srgb('#55493f'))
 
 
 def mesh_obj(name, verts, faces, material, parent=None):
@@ -635,6 +639,72 @@ cylinder('trunk', 0.25, 2.5, WOOD(), seg=6, parent=root)
 ico('crown', 2.4, LEAF(), z=4.2, parent=root)
 finish('tree', root, coll)
 
+# ----------------------------------------------------------------- lindens
+# Low-poly lindens (lindebomen) along the quays and streets: a straight trunk
+# and a dense egg-shaped crown from about a third of the height. The crown is
+# one closed shell with a few broad bulges (leaf clumps) that break its
+# outline; the hollows between them and the underside are a darker green.
+# Three variants, each seeded, so re-running the script gives the same meshes:
+#   linde_a  standard, egg-shaped        linde_b  older, broad and round
+#   linde_c  young, slender and pointed
+# The crown radius at scale 1 stays near the 2.4 m the map analysis keeps free.
+
+def linden_crown(rnd, zc, hz, r, point, bumps, parent):
+    from mathutils import Vector
+    clumps = []
+    for _ in range(bumps):
+        d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1) * 0.8 + 0.1)).normalized()
+        clumps.append((d, rnd.uniform(0.14, 0.26), rnd.uniform(0.28, 0.42)))
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    swell = {}
+    for v in bm.verts:
+        u = v.co.normalized()
+        k = 0.86 + rnd.uniform(-0.04, 0.04)
+        for d, amp, w in clumps:
+            k += amp * math.exp(-(u.angle(d) / w) ** 2)
+        swell[v.index] = k
+        x, y, z = u * k
+        f = 1 - point * max(0.0, u.z) ** 2       # narrower towards the top
+        if z < 0:
+            z *= 0.75                            # fuller, flatter underside
+        v.co = (x * r * f, y * r * f, zc + z * hz)
+    bm.verts.index_update()
+    for face in bm.faces:
+        k = sum(swell[v.index] for v in face.verts) / len(face.verts)
+        low = face.calc_center_median().z < zc - 0.45 * hz
+        face.material_index = 1 if low or k < 0.93 else 0
+    me = bpy.data.meshes.new('crown')
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new('crown', me)
+    bpy.context.collection.objects.link(ob)
+    ob.data.materials.append(FOLIAGE())
+    ob.data.materials.append(FOLIAGE_DARK())
+    ob.parent = parent
+    return ob
+
+
+def linden(name, seed, height, bottom, r, point, bumps):
+    rnd = random.Random(seed)
+    root, coll = new_asset(name)
+    zc = (bottom + height) / 2
+    hz = (height - bottom) / 2
+    rod('trunk', (0, 0, 0), (0, 0, bottom + 0.6 * (height - bottom)), 0.24, BARK(), seg=6, r1=0.12, parent=root)
+    # two limbs forking up into the crown
+    for i in range(2):
+        a = rnd.uniform(0, 2 * math.pi) + i * math.pi
+        z0 = bottom - 0.3 + 0.6 * i
+        rod('limb%d' % i, (0, 0, z0), (math.cos(a) * r * 0.35, math.sin(a) * r * 0.35, z0 + hz * 0.9),
+            0.09, BARK(), seg=5, r1=0.05, parent=root)
+    linden_crown(rnd, zc, hz, r, point, bumps, root)
+    finish(name, root, coll)
+
+
+linden('linde_a', 11, height=10.8, bottom=2.9, r=2.5, point=0.5, bumps=16)
+linden('linde_b', 23, height=10.5, bottom=2.6, r=3.0, point=0.12, bumps=18)
+linden('linde_c', 37, height=8.0, bottom=2.3, r=1.8, point=0.45, bumps=12)
+
 # ----------------------------------------------------------------- bridge
 # Arched brick bridge (like the ones on Blaeu's plan): a 10 m opening plus a
 # 1 m landing on each bank, 12 m along X in all, 6 m wide (Y). The origin is
@@ -677,7 +747,7 @@ def lay_out_for_editing():
     origin) and add a name label in front of each one."""
     from mathutils import Vector
     rows = [
-        ['house_a', 'house_b', 'house_c', 'tree'],
+        ['house_a', 'house_b', 'house_c', 'tree', 'linde_a', 'linde_b', 'linde_c'],
         ['gate', 'tower', 'wall_segment', 'bridge', 'windmill'],
         ['townhall', 'ship', 'boat'],
         ['church'],

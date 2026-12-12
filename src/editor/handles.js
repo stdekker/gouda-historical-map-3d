@@ -6,6 +6,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { offsetPolyline, segmentsOf } from '../scene/geometry.js';
+import { TREE_CROWNS, treeVariant } from '../scene/model.js';
 
 /** Overlays float this far above the ground. */
 export const LIFT = 0.6;
@@ -20,6 +21,8 @@ export const COLORS = {
   bridges: '#ff9f1a',
   landmarks: '#ff3df0',
   gardens: '#b5e655',
+  trees: '#2ee6a6',
+  treeHidden: '#8a9299',
   placeholder: '#b98cff',
   selection: '#ffffff',
   preview: '#ff5a36',
@@ -32,6 +35,9 @@ export function shapeOf(kind, item) {
   if (kind === 'gardens') return { pts: item.polygon, closed: true };
   return { pts: item.points, closed: false };
 }
+
+/** Crown radius of a scene tree (m). */
+export const treeRadius = (tree) => TREE_CROWNS[treeVariant(tree)] * tree.scale;
 
 /** Oriented rectangle corners for bridges and landmarks. */
 export function rectOf(kind, item) {
@@ -51,10 +57,20 @@ export function pointerTip(kind, item) {
   return [item.pos[0] + ux * (hx + 4), item.pos[1] + uz * (hx + 4)];
 }
 
-/** Line segments [ax, az, bx, bz, color] drawn for an item. */
-export function itemSegments(kind, item) {
+/** Line segments [ax, az, bx, bz, color] drawn for an item; hidden: a tree that is left out of the scene. */
+export function itemSegments(kind, item, hidden = false, wallSpans = null) {
   const out = [];
   const add = (segs, color) => segs.forEach((s) => out.push([...s, color]));
+  if (kind === 'trees') {
+    // an octagon round the crown, and a cross when it is left out
+    const r = treeRadius(item);
+    const [x, z] = item.pos;
+    const ring = Array.from({ length: 8 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 4), z + r * Math.sin((i * Math.PI) / 4)]);
+    const color = hidden ? COLORS.treeHidden : COLORS.trees;
+    add(segmentsOf(ring, true), color);
+    if (hidden) add([[x - r, z - r, x + r, z + r], [x - r, z + r, x + r, z - r]], color);
+    return out;
+  }
   if (kind === 'bridges' || kind === 'landmarks') {
     const { corners, hx, ux, uz } = rectOf(kind, item);
     const color = kind === 'bridges' ? COLORS.bridges : item.asset ? COLORS.landmarks : COLORS.placeholder;
@@ -68,7 +84,7 @@ export function itemSegments(kind, item) {
   }
   const { pts, closed } = shapeOf(kind, item);
   if (pts.length < 2) return out;
-  add(segmentsOf(pts, closed), COLORS[kind]);
+  add((kind === 'walls' && wallSpans) ? wallSpans.get(item.id) : segmentsOf(pts, closed), COLORS[kind]);
   if (kind === 'canals' || kind === 'roads') {
     for (const d of [item.width / 2, -item.width / 2]) add(segmentsOf(offsetPolyline(pts, d)), kind === 'canals' ? COLORS.canalBanks : COLORS.roads);
   }
@@ -152,15 +168,16 @@ export function createOverlay({ renderer, groundY }) {
 
   return {
     group,
-    drawAll(model) {
+    /** hidden: ids of the trees left out of the scene (placement's treeRejects). */
+    drawAll(model, hidden = {}, wallSpans = null) {
       const segs = [];
-      for (const kind of ['rivers', 'gardens', 'canals', 'walls', 'roads', 'rows', 'bridges', 'landmarks']) {
-        for (const item of model[kind]) segs.push(...itemSegments(kind, item));
+      for (const kind of ['rivers', 'gardens', 'canals', 'walls', 'roads', 'rows', 'bridges', 'landmarks', 'trees']) {
+        for (const item of model[kind]) segs.push(...itemSegments(kind, item, kind === 'trees' && item.id in hidden, wallSpans));
       }
       setSegments(all, segs);
     },
-    drawSelection(kind, item) {
-      setSegments(selected, item ? itemSegments(kind, item).map((s) => [...s.slice(0, 4), COLORS.selection]) : []);
+    drawSelection(kind, item, wallSpans) {
+      setSegments(selected, item ? itemSegments(kind, item, false, wallSpans).map((s) => [...s.slice(0, 4), COLORS.selection]) : []);
     },
     drawPreview(segs) { setSegments(preview, segs.map((s) => [...s.slice(0, 4), COLORS.preview])); },
     setHandles(vs, ms) { setPoints(vertices, vs); setPoints(mids, ms); },

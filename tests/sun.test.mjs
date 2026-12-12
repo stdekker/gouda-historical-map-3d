@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sunAt, daylight, windowLight, hearth, clockText, SUNRISE, SUNSET } from '../src/scene/sun.js';
+import { sunAt, daylight, windowLight, hearth, clockText, shadowExtent, SUNRISE, SUNSET } from '../src/scene/sun.js';
+
+test('shadows focus on streets and expand for shallow, wide and overview views', () => {
+  assert.equal(shadowExtent(30, 0.1, 16 / 9), 96);
+  const normal = shadowExtent(150, 0.7, 16 / 9);
+  assert.ok(shadowExtent(150, 0.1, 16 / 9) > normal);
+  assert.ok(shadowExtent(150, 0.7, 2.4) > normal);
+  assert.equal(shadowExtent(1350, 0.7, 1), 1300);
+});
 
 /** Window lights of many houses with deterministic seeds. */
 const houses = Array.from({ length: 2000 }, (_, i) => [((i * 0.6180339) % 1), ((i * 0.4142135) % 1), ((i * 0.7320508) % 1)]);

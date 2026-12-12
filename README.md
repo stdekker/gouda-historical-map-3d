@@ -14,6 +14,25 @@ Then open http://localhost:8765/. To start at a landmark, add its name after `#`
 
 Any static server works for viewing (`python3 -m http.server 8765`). There, the editor's Save downloads `scene.json` instead of writing it.
 
+**Publish the read-only viewer** with rsync over SSH.
+Publishing uses the shared `public/data/scene.json`. To include local edits, save and run
+`python3 tools/serve.py --share` first. Install rsync on both machines and configure an SSH alias
+in `~/.ssh/config`. Set the destination once per checkout using your alias and absolute directory.
+Git keeps this setting local. Use SSH keys or an agent for authentication.
+
+```bash
+git config --local gouda.publishTarget 'SSH_ALIAS:/absolute/path/'
+python3 tools/publish.py --dry-run   # list the public files locally
+python3 tools/publish.py --publish   # upload changed files
+```
+
+The viewer excludes placeholder landmarks, editing, debug tools, scene history and Blender sources. Viewing controls
+remain available. The scene and models are downloadable. Existing unrelated server files are left alone.
+
+**Layers → Birds** shows four small flocks from sunrise to sunset. Two adjust their routes 3 and 5 seconds after the camera settles. They cross the view on wide loops, usually 18–32 m above ground, climbing over taller landmarks. Two range farther across the city. Birds keep flying when the clock is paused, like the smoke and windmills.
+
+**Graphics → Realism** adds live water reflections with wind-driven ripples. It starts on when the browser reports a hardware renderer with floating-point render targets. Software rendering and hidden adapter details default to off. The switch remembers your choice in this browser. Turn it off to skip the extra rendering pass. The Water layer controls the whole surface separately.
+
 ## Editor
 
 Click **Edit scene** in the panel, or open `index.html?edit`. A tool bar appears at the top and an editor panel on the right. Overlays show every editable item:
@@ -29,13 +48,14 @@ Click **Edit scene** in the panel, or open `index.html?edit`. A tool bar appears
 | Key | Tool | What it does |
 | --- | --- | --- |
 | V | Select | Click an item to select it and show its properties. |
-| W | Wall | Draw a city wall. Towers are added along it every *Tower every* metres, except inside landmark footprints (the gates). |
+| W | Wall | Draw a city wall. Gaps open automatically at canals and rivers. Towers start with automatic spacing. |
 | C | Canal | Draw a dug canal. The land, quays and water rebuild from it. |
 | R | Road | Draw a road. Houses and trees on it are removed; it only shows on land. |
 | H | House row | Draw a facade line. Houses fill it on the right of the drawing direction, gables facing the line. |
 | B | Bridge | Click on a canal. The bridge snaps across it and spans its width. |
 | L | Landmark | Click to place a placeholder landmark (see below). |
 | G | Garden | Click the corners of a garden; Enter or double-click closes it. See *Gardens* below. |
+| E | Tree | Click to plant a tree; the tool stays on, so each click plants another. See *Trees* below. |
 | T | Top view | Switch between a top-down and an oblique camera. |
 
 Drawing a line:
@@ -45,7 +65,8 @@ Drawing a line:
 
 Editing:
 - With **Select**, drag the white vertex handles to move them. Drag the small blue midpoints to insert a vertex.
-- Drag bridges and landmarks by their body (no need to select them first). A bridge dropped on a canal snaps across it again.
+- Drag bridges, landmarks and trees by their body (no need to select them first). A bridge dropped on a canal snaps across it again.
+- Select a wall and choose **Edit towers**. Drag a square along the wall, click dry wall to add a tower, or select a square and press **Delete**. Small blue squares mark blocked sites. **Done** or **Esc** returns to the wall. The first edit saves manual positions on that wall. **Restore automatic spacing** returns to the spacing rule. Separate tower landmarks can still be moved like other landmarks.
 - House rows are independent lines: moving or widening a canal does not move its quay rows. Houses that end up in the water drop out, and the old quays keep theirs. To redo a canal's rows, delete them and use *Add house rows on both quays*.
 - **Delete** removes the hovered vertex, or else the selected item. To rotate a landmark or bridge, drag the tip of its pointer line (the line from its centre showing its front), or press `[` and `]` to turn it 5° at a time. Shift snaps the drag to 15° steps, and makes the keys turn 15°.
 - **Ctrl+Z / Ctrl+Y** undo and redo, up to 100 steps.
@@ -53,7 +74,9 @@ Editing:
 - **Add house rows on both quays** (on a selected canal) creates the two quay rows the map analysis would make: 5 m quay street, gables to the water.
 
 Saving:
-- **Ctrl+S** or **Save** writes `public/data/scene.json` through `tools/serve.py`. The previous version is kept in `public/data/history/` (the newest 50).
+- **Ctrl+S** or **Save** writes `public/data/scene.local.json` through `tools/serve.py`. Git ignores this file and the newest 50 backups in `public/data/history/`.
+- The editor server loads your local map when present. A fresh checkout starts from the shared map. To resume from the shared map, move your local file aside and reload.
+- **Contribute a map** with `python3 tools/serve.py --share`. This replaces the shared file with your saved local map. Review `git diff -- public/data/scene.json` before committing it. The command does not commit, push or publish.
 - Unsaved edits are also kept as a draft in the browser. If you leave without saving, the editor offers to restore them next time.
 - **More > Reset from map analysis** starts over from `layout.json` (undoable until you reload).
 
@@ -68,18 +91,21 @@ The *Notes* field is for what should go there.
 - **Plot direction:** the plots line up with the garden's longest edge, or type an angle in degrees (clear the field to go back to automatic);
 - **Hedge round the garden**, the share of plots with **Fruit trees**, and a **Seed** (**Reshuffle plots** re-rolls the layout and colours).
 
-Canals and rivers cut through a garden: plots, paths and hedge stop at the water, and follow when a canal moves. Infill houses and the map's trees inside a garden give way to it; drawn house rows, roads and landmarks win over gardens. The **Gardens** checkbox in the panel hides them.
+Canals and rivers cut through a garden: plots, paths and hedge stop at the water, and follow when a canal moves. Infill houses and the trees inside a garden give way to it; drawn house rows, roads and landmarks win over gardens. The **Gardens** checkbox in the panel hides them.
+
+**Trees.** The trees found on the map are ordinary scene items, all lindens (lindebomen). Each is drawn in the editor as a mint octagon round its crown. Click or drag one to move it, press **Delete** to remove it, or plant new ones with **E**. Its properties are **Linden**, the model (a: standard egg-shaped crown, b: old and broad, c: young and slender), and **Size ×** (0.2–3). Seeded trees get a model picked from their id, about half standard and a quarter each of the others, so a tree keeps its model when it is moved. A newly planted tree takes the model last picked in the properties, or a random one. Each linden's green varies a little, fixed by its position. A tree on a house, wall, road, bridge landing or landmark footprint, in the water or inside a garden is left out of the 3D scene; the editor draws it grey with a cross and says why. Fruit trees inside gardens are not separate items: the garden's *Fruit trees* share and *Seed* control them.
 
 ### scene.json and layout.json
 
 - `public/data/layout.json` is the **map analysis** written by `analyze_map.py`: canal runs, the wall outline, detected bridges, landmark positions, and the houses and trees found on the map.
-- `public/data/scene.json` is the **edited scene**. The browser builds the 3D scene from it. It holds walls, canals, rivers, roads, house rows, bridges and landmarks, in world metres `[x, z]`. Rotations are degrees clockwise in the map image.
+- `public/data/scene.json` is the **shared scene**. It holds walls, canals, rivers, roads, house rows, bridges, landmarks, gardens and trees, in world metres `[x, z]`. Rotations are degrees clockwise in the map image.
 - **Without a `scene.json`**, the scene is seeded from `layout.json`:
   - each canal-row stretch becomes an editable house row;
   - the canal runs are chained into canal lines;
-  - the wide natural water becomes river polygons.
+  - the wide natural water becomes river polygons;
+  - the trees found on the map become editable trees. A `scene.json` from before trees were editable has no `trees` list; it gets the map's trees when it loads, and keeps them once saved.
 - **The analysis' infill houses** (those away from the canals) are not editable. They stay where the map has them and drop out wherever they would collide with something edited: a road, a row, a canal, a wall, a bridge landing or a landmark.
-- **Re-running the analysis** never touches `scene.json`. To take in a new analysis, use *Reset from map analysis*, or delete `scene.json`.
+- **Re-running the analysis** leaves both maps alone. To take in a new analysis, use *Reset from map analysis*.
 - **Wind** is a scene-wide setting: `"wind": { "from": 225, "speed": 5 }`.
   - `from` is the compass direction the wind comes from, with map north (up, -z) as 0°. `speed` is in m/s, from 0 to 15.
   - The *Wind* controls in the side panel change it live. With the editor open, a change counts as an unsaved edit, so Ctrl+S keeps it.
@@ -131,11 +157,14 @@ blender/
   landmarks.py                hand-placed data (edit this to move things)
   make_assets.py              generates the placeholder GLBs
   imgutil.py, crop.py         numpy image helpers; gridded debug crops
-  gouda_assets.blend          all assets in one file, for hand editing
+  assets/                     editable Blender files, one per model
+  update_assets.py            exports saved models to public/assets/
+  gouda_assets.blend          original combined scene, kept for reference
 public/
   assets/*.glb                one file per asset
   data/layout.json            houses, trees, wall outline, landmarks (metres)
-  data/scene.json             the edited scene (written by the editor)
+  data/scene.json             shared map tracked by Git
+  data/scene.local.json       local editor saves, ignored by Git
   data/terrain.json           ground height grid over the map frame (cm NAP, 5 m cells)
   data/land.glb               Blender-built land (reference only; the scene builds its own)
   textures/map.jpg            map cropped to its frame (ground texture)
@@ -150,6 +179,8 @@ src/
   scene/gardens.js            garden polygons -> plots, patterns and fruit trees
   scene/placement.js          houses, trees and towers for a scene (no overlaps)
   scene/build.js              scene model -> three.js (land and water rebuilt live)
+  scene/instances.js          cached model parts and reusable instance buffers
+  scene/visibility.js         camera and shadow checks for 64 m cells
   editor/editor.js            the editor: tools, selection, properties, undo, save
   editor/handles.js           editor overlays and handles
   debug.js                    the debug view
@@ -204,7 +235,7 @@ blender/run.sh blender/terrain.py
 1. Fixed obstacles first: walls and towers, roads, a street at both ends of every bridge, and landmark footprints.
 2. Then the house rows, in order.
 3. Then the analysis' infill houses that still fit and are not in a garden.
-4. Then the trees: the gardens' fruit trees, and the analysis' trees outside gardens.
+4. Then the trees: the gardens' fruit trees, and the scene's trees outside gardens.
 
 Every house also keeps 2.5 m clear of all water.
 
@@ -215,26 +246,28 @@ Every house also keeps 2.5 m clear of all water.
 - `church` (St. Janskerk), `townhall` (Stadhuis)
 - `gate`, `tower`, `wall_segment`
 - `windmill`: a post mill (standerdmolen) on a brick roundhouse, canvas sails at +X, stairs at -X. The sails hang under a node named `sails`, which the scene spins about its local X (the windshaft, tilted 8°)
-- `ship`, `boat`, `tree`
+- `ship`, `boat`
+- `tree` (the gardens' fruit trees), `linde_a`, `linde_b`, `linde_c` (the scene's trees). The lindens' leaves use the materials `foliage` and `foliage_dark` (in the hollows and underneath), which the scene tints per tree; the trunk is `bark`. Their crowns stay near the 2.4 m radius the map analysis keeps free at scale 1.
 - `bridge`: an arched brick bridge, 12 m along X (a 10 m opening plus 1 m landings), 6 m wide, origin at quay level. The scene stretches it to the water width plus 2 m, and to the deck width.
 
-Houses, trees and the wall are drawn as `InstancedMesh`. Wall and roof colours vary per instance, so the `wall` and `roof` material names matter.
+Houses, trees and the wall are drawn as `InstancedMesh`. Wall and roof colours vary per instance, so the `wall` and `roof` material names matter, as do `foliage` and `foliage_dark` on the lindens.
+
+Houses and trees are grouped into 64 m cells for visibility checks. Each cell covers its models' full bounds and possible shadows. The debug panel shows how many instances remain for the view and shadows. Near the horizon all casters are retained. The renderer reuses one batch per model part across cells. Future detail models can use the same placement indices and separate cached geometry. Currently each model has one level of detail.
 
 ## Iterating
 
-Swap in a better asset by replacing its GLB, keeping the conventions above. You can also edit `make_assets.py` and regenerate:
+Edit and save `blender/assets/<name>.blend`. Keep the top-level empty named
+`<name>` at the origin. The exporter includes the entire active scene and
+resets the root location for export only. Run from the project root:
 
 ```bash
-blender/run.sh blender/make_assets.py ./public/assets ./blender/gouda_assets.blend
+./blender/update_assets.py        # all models
+./blender/update_assets.py ship   # just ship
 ```
 
-In `gouda_assets.blend`, each asset is its own collection with a root empty named after the asset. The assets are laid out in a labelled grid (houses, defences, landmarks, the church), so you can see and edit them all at once. Only the layout is offset; the exported GLBs keep their origin at 0,0,0.
-
-If you edit an asset by hand, export its collection again:
-- select the asset's root empty, then File > Export > glTF (.glb), ticking "Selected Objects" and "Apply Modifiers"
-- clear the root empty's location first, or the offset ends up in the GLB
-
-Running `make_assets.py` again overwrites the blend file and every GLB.
+Only changed GLBs are replaced in `public/assets/`. The combined scene is
+independent. Use `make_assets.py` only for generating placeholders in a
+separate directory, as it overwrites its outputs.
 
 To move landmarks or change the scale, edit `blender/landmarks.py`, then rebuild the layout:
 

@@ -4,12 +4,12 @@
 // Order of precedence: fixed obstacles (city wall and towers, roads, bridge
 // landings, landmark zones), then the house rows in scene order, then the
 // analysis' infill houses that still fit and are not in a garden, then the
-// trees: the gardens' own fruit trees, and the analysis' trees outside gardens.
+// trees: the gardens' own fruit trees, and the scene's trees outside gardens.
 
 import {
-  Footprints, SegmentIndex, box, segmentBox, boxSamples, packRow, placeHouse, polylineLength, segmentsOf, pointInPolygon,
+  Footprints, SegmentIndex, box, segmentBox, boxSamples, packRow, placeHouse, polylineLength, segmentsOf, pointInPolygon, nearestOnPolyline, distToSegment,
 } from './geometry.js';
-import { FLOATING } from './model.js';
+import { FLOATING, treeVariant } from './model.js';
 import { gardenPlots, ringBounds } from './gardens.js';
 
 export const WATER_MARGIN = 2.5;   // quay strip kept free of houses along all water (m)
@@ -18,13 +18,18 @@ const BRIDGE_LANDING = 10;         // street kept open beyond each end of a brid
 
 const rad = (deg) => (deg * Math.PI) / 180;
 
-export function waterIndex(scene) {
+export function waterIndex(scene, banks = false) {
   const water = new SegmentIndex();
   for (const c of scene.canals) {
     if (c.points.length === 1) water.add(...c.points[0], ...c.points[0], c.width / 2, c.id);
     for (const [ax, az, bx, bz] of segmentsOf(c.points)) water.add(ax, az, bx, bz, c.width / 2, c.id);
   }
-  for (const r of scene.rivers) if (r.polygon.length >= 3) water.addPolygon(r.polygon, r.id);
+  for (const r of scene.rivers) {
+    if (r.polygon.length < 3) continue;
+    water.addPolygon(r.polygon, r.id);
+    // Polygon containment alone doesn't account for the width of the wall.
+    if (banks) for (const edge of segmentsOf(r.polygon, true)) water.add(...edge, 0, r.id);
+  }
   return water;
 }
 
@@ -34,10 +39,75 @@ export function landmarkBox(lm) {
   return box(lm.pos[0], lm.pos[1], rad(lm.rot), lm.size[0] / 2, lm.size[1] / 2, `landmark:${lm.id}`);
 }
 
-/** Tower spots along a wall: every towerSpacing metres, not inside a landmark zone (gates). */
+// The 2.2 m wall asset has a 3.2 m walk and overlaps its neighbours at joins.
+export const wallOverlap = wall => wall.thickness * 0.35;
+
+/** Split at water without changing the editable wall path. Bound each half-metre
+ * slice by a circle including the walk and the overlap at either end. */
+export function dryWallSegments(wall, water) {
+  const spans = [];
+  for (const [ax, az, bx, bz] of segmentsOf(wall.points, wall.closed)) {
+    const length = Math.hypot(bx - ax, bz - az);
+    if (!length) continue;
+    const n = Math.ceil(length / 0.5);
+    const dx = (bx - ax) / n, dz = (bz - az) / n;
+    const radius = Math.hypot(wall.thickness * 1.6 / 2.2, length / (2 * n) + wallOverlap(wall));
+    let start = null;
+    for (let i = 0; i <= n; i++) {
+      if (i < n && !water.contains(ax + dx * (i + 0.5), az + dz * (i + 0.5), radius)) {
+        if (start === null) start = i;
+      } else if (start !== null) {
+        spans.push([ax + dx * start, az + dz * start, ax + dx * i, az + dz * i]);
+        start = null;
+      }
+    }
+  }
+  return spans;
+}
+
+// Map angle of the tower's rounded +X face. Open walls face away from city centre.
+export function towerAngle(walls, [x, z]) {
+  let best = Infinity, nx = x, nz = z;
+  for (const wall of walls) {
+    const edges = segmentsOf(wall.points, wall.closed);
+    const winding = wall.closed && Math.sign(edges.reduce((area, [a, b, c, d]) => area + a*d - b*c, 0));
+    let distance = Infinity, ux = 0, uz = 0;
+    for (const [ax, az, bx, bz] of edges) {
+      const length = Math.hypot(bx - ax, bz - az);
+      if (!length) continue;
+      const { d } = distToSegment(x, z, ax, az, bx, bz);
+      if (d > distance + 1e-6) continue;
+      // Average unit normals at a shared corner.
+      if (d < distance - 1e-6) ux = uz = 0;
+      distance = Math.min(distance, d);
+      ux += (bz - az) / length;
+      uz -= (bx - ax) / length;
+    }
+    if (distance >= best || Math.hypot(ux, uz) < 1e-6) continue;
+    best = distance;
+    const side = winding || (ux*x + uz*z < 0 ? -1 : 1);
+    nx = side * ux;
+    nz = side * uz;
+  }
+  return Math.atan2(nz, nx);
+}
+
+export function towerPoint(wall, [x, z]) {
+  const p = nearestOnPolyline(wall.points, x, z, wall.closed);
+  return [p.x, p.z];
+}
+
+export function towerAllowed([x, z], { banks, zones }, others, skip = -1) {
+  return !banks.contains(x, z, TOWER_HALF) && !zones.some(zone => inBox(zone, x, z))
+    && !others.some(([a, b], i) => i !== skip && Math.hypot(x - a, z - b) < 2 * TOWER_HALF);
+}
+
+/** Missing towers means automatic spacing. An empty list means no towers. */
 export function wallTowers(wall, zones) {
   const out = [];
-  if (!wall.towerSpacing || wall.points.length < 2) return out;
+  if (wall.points.length < 2) return out;
+  if (wall.towers) return wall.towers.map(p => towerPoint(wall, p));
+  if (!wall.towerSpacing) return out;
   let since = 0;
   for (const [ax, az, bx, bz] of segmentsOf(wall.points, wall.closed)) {
     since += Math.hypot(bx - ax, bz - az);
@@ -56,11 +126,14 @@ export function inBox(b, x, z) {
 }
 
 /**
- * scene: the edited model; layout: the analysis (infill houses, trees, frame).
- * Returns {houses, trees, towers, rejects, fp, water}.
+ * scene: the edited model; layout: the analysis (infill houses, frame).
+ * Returns {houses, trees, towers, rejects, treeRejects, fp, water}. trees:
+ * [x, z, scale, variant], variant -1 for a garden's fruit tree. treeRejects
+ * maps the id of each scene tree that was left out to why ('garden', 'house', 'water', 'frame').
  */
 export function placeAll(scene, layout) {
   const water = waterIndex(scene);
+  const banks = waterIndex(scene, true);
   const fp = new Footprints();
   const { x0, z0, x1, z1 } = layout.ground;
 
@@ -68,12 +141,21 @@ export function placeAll(scene, layout) {
   const zones = scene.landmarks.map(landmarkBox).filter(Boolean);
   zones.forEach((b) => fp.add(b));
   const towers = [];
+  const towerAngles = [];
+  const towerSites = new Map();
+  const wallSpans = new Map();
   for (const w of scene.walls) {
-    for (const [ax, az, bx, bz] of segmentsOf(w.points, w.closed)) {
+    const spans = dryWallSegments(w, banks);
+    wallSpans.set(w.id, spans);
+    for (const [ax, az, bx, bz] of spans) {
       fp.add(segmentBox(ax, az, bx, bz, w.thickness / 2 + 1.0, 0.5, `wall:${w.id}`));
     }
-    for (const t of wallTowers(w, zones)) {
+    const sites = wallTowers(w, zones);
+    towerSites.set(w.id, sites);
+    for (const t of sites) {
+      if (!towerAllowed(t, { banks, zones }, towers)) continue;
       towers.push(t);
+      towerAngles.push(towerAngle([w], t));
       fp.add(box(t[0], t[1], 0, TOWER_HALF, TOWER_HALF, `wall:${w.id}`));
     }
   }
@@ -103,7 +185,7 @@ export function placeAll(scene, layout) {
     houses.push(...res.houses);
     count(res.rejects);
   }
-  // gardens keep the infill houses and the map's trees out (house rows win)
+  // gardens keep the infill houses and the scene's trees out (house rows win)
   const gardens = (scene.gardens || []).filter((g) => g.polygon.length >= 3).map((g) => ({ g, b: ringBounds(g.polygon) }));
   const inGarden = (x, z) => gardens.some(({ g, b }) =>
     x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInPolygon(x, z, g.polygon));
@@ -118,12 +200,27 @@ export function placeAll(scene, layout) {
     }
   }
 
-  const treeFits = ([x, z, s]) => !fp.hit(box(x, z, 0, 1.2 * s, 1.2 * s)) && !water.contains(x, z, 1.0)
-    && x > x0 && x < x1 && z > z0 && z < z1;
-  const trees = [
-    ...gardens.flatMap(({ g }) => gardenPlots(g).trees).filter(treeFits),
-    ...layout.trees.filter((t) => !inGarden(t[0], t[1]) && treeFits(t)),
-  ];
+  const fruit = gardens.flatMap(({ g }) => gardenPlots(g).trees);
+  const placement = { houses, towers, towerAngles, towerSites, wallSpans, banks, rejects, fp, water, zones, inGarden, fruit };
+  return { ...placement, ...placeTrees(scene, layout, placement) };
+}
 
-  return { houses, trees, towers, rejects, fp, water, zones };
+export function placeTrees(scene, layout, { fp, water, inGarden, fruit }) {
+  const { x0, z0, x1, z1 } = layout.ground;
+  const treeBlocked = ([x, z, s]) => {
+    if (!(x > x0 && x < x1 && z > z0 && z < z1)) return 'frame';
+    if (water.contains(x, z, 1.0)) return 'water';
+    if (fp.hit(box(x, z, 0, 1.2 * s, 1.2 * s))) return 'house';
+    return null;
+  };
+  const trees = fruit.filter((t) => !treeBlocked(t)).map((t) => [...t, -1]);
+  const treeRejects = {};
+  for (const t of scene.trees || []) {
+    const spot = [t.pos[0], t.pos[1], t.scale, treeVariant(t)];
+    const why = inGarden(spot[0], spot[1]) ? 'garden' : treeBlocked(spot);
+    if (why) treeRejects[t.id] = why;
+    else trees.push(spot);
+  }
+
+  return { trees, treeRejects };
 }

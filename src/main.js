@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { createDebug } from './debug.js';
+import { createDebug } from './debug.js'; // dev-only
 import { createWorld, HOUSE_VARIANTS } from './scene/build.js';
-import { migrate, seedFromLayout } from './scene/model.js';
+import { migrate, seedFromLayout, TREE_VARIANTS } from './scene/model.js';
 import { normWind, compass, beaufort } from './scene/wind.js';
 import { createDayNight } from './scene/daynight.js';
+import { createBirds } from './scene/birds.js';
+import { bindRealism } from './scene/realism.js';
 import { DAY_SECONDS, clockText } from './scene/sun.js';
 
 const ASSETS = 'public/assets/';
@@ -49,9 +51,8 @@ const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
 sun.position.set(-700, 900, 500);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -1300, right: 1300, top: 1300, bottom: -1300, near: 100, far: 3000 });
-sun.shadow.bias = -0.0004;
-scene.add(sun);
+Object.assign(sun.shadow.camera, { near: 100, far: 3000 });
+scene.add(sun, sun.target);
 
 const layers = {
   map: new THREE.Group(),
@@ -62,6 +63,7 @@ const layers = {
   roads: new THREE.Group(),
   bridges: new THREE.Group(),
   trees: new THREE.Group(),
+  birds: new THREE.Group(),
   gardens: new THREE.Group(),
   labels: new THREE.Group(),
   terrain: new THREE.Group(),     // land, quays, surroundings, canal bed
@@ -90,9 +92,11 @@ function storedRelief() {
   }
 }
 
+let sceneSource = 'scene.json';
 async function loadSceneFile() {
   const res = await fetch('public/data/scene.json', { cache: 'no-store' });
   if (!res.ok) return null;
+  if (res.url.endsWith('/scene.local.json')) sceneSource = 'scene.local.json'; // dev-only
   return res.json();
 }
 
@@ -100,7 +104,7 @@ async function load() {
   const [layout, mapTex, assetList, sceneFile, terrainData] = await Promise.all([
     fetch('public/data/layout.json', { cache: 'no-store' }).then((r) => r.json()),
     new THREE.TextureLoader().loadAsync('public/textures/map.jpg'),
-    Promise.all([...HOUSE_VARIANTS, ...LANDMARK_ASSETS, 'tree', 'wall_segment', 'bridge'].map(loadGLB)),
+    Promise.all([...HOUSE_VARIANTS, ...LANDMARK_ASSETS, 'tree', ...TREE_VARIANTS, 'wall_segment', 'bridge'].map(loadGLB)),
     loadSceneFile().catch(() => null),
     loadTerrain().catch(() => null),
   ]);
@@ -118,7 +122,7 @@ async function load() {
   });
   world.assets = assets;
   world.layout = layout;
-  world.source = sceneFile ? 'scene.json' : 'map analysis (no scene.json yet)';
+  world.source = sceneFile ? sceneSource : 'map analysis (no scene.json yet)';
   world.on(() => {
     const c = world.counts;
     statusEl.textContent = `${c.houses} houses · ${world.model.landmarks.length} landmarks · ${c.trees} trees`;
@@ -126,7 +130,7 @@ async function load() {
   world.on((kinds) => { if (kinds.has('landmarks')) refreshPlaces(world); });
   world.on(() => showWind(world));
   bindWind(world);
-  world.setModel(sceneFile ? migrate(sceneFile) : seedFromLayout(layout));
+  world.setModel(sceneFile ? migrate(sceneFile, layout) : seedFromLayout(layout));
   return world;
 }
 
@@ -154,7 +158,7 @@ showTime();
 /** Advance the clock by dt seconds and light the scene for it. */
 function tickTime(dt) {
   if (time.running && !time.scrubbing) time.hour = (time.hour + (dt * 24) / DAY_SECONDS) % 24;
-  const sky = dayNight(time.hour);
+  const sky = dayNight(time.hour, camera, controls.target);
   showTime();
   return { hour: time.hour, light: sky.light };
 }
@@ -177,12 +181,12 @@ function showWind(world) {
   windArrow.style.transform = `rotate(${from + 180}deg)`;   // points where the wind goes
 }
 
-/** The wind is part of the scene: live here, saved with the scene from the editor. */
+/** Wind changes take effect immediately in the current scene. */
 function bindWind(world) {
   const set = () => {
     world.model.wind = normWind({ from: Number(windFrom.value), speed: Number(windSpeed.value) });
     showWind(world);
-    app.editor?.markDirty();
+    app.editor?.markDirty(); // dev-only
   };
   windFrom.addEventListener('input', set);
   windSpeed.addEventListener('input', set);
@@ -257,13 +261,20 @@ window.addEventListener('resize', () => {
 
 // ------------------------------------------------------------------ loop
 const clock = new THREE.Clock();
+// dev-start
 const app = { THREE, scene, camera, renderer, controls, layers, labelRenderer, CSS2DObject, flyTo };
 window.gouda = app;     // handy from the browser console (and for automated checks)
+// dev-end
 
 load().then((world) => {
-  app.world = world;
+  app.world = world; // dev-only
+  const updateRealism = bindRealism(renderer, world);
+  const updateBirds = createBirds(layers.birds, world);
+  // Count the reflection pass and main view together in the debug panel.
+  renderer.info.autoReset = false;
   document.querySelectorAll('[data-layer]').forEach(applyLayer);   // start as the checkboxes say
   applyDeepLink(world);
+  // dev-start
   const debug = createDebug({ ...app, world });
   const editButton = document.querySelector('[data-edit]');
   let editor = null;
@@ -277,12 +288,12 @@ load().then((world) => {
   }
   editButton.addEventListener('click', () => (editor?.active ? editor.setActive(false) : startEditor()));
   if (new URLSearchParams(location.search).has('edit')) startEditor();
+  // dev-end
 
   renderer.setAnimationLoop(() => {
     const dt = clock.getDelta();
-    debug.update(dt);
-    editor?.update(dt);
-    world.update(dt, tickTime(dt));
+    debug.update(dt); // dev-only
+    editor?.update(dt); // dev-only
     if (flight) {
       flight.t = Math.min(1, flight.t + dt / 1.6);
       const k = flight.t * flight.t * (3 - 2 * flight.t);
@@ -291,6 +302,12 @@ load().then((world) => {
       if (flight.t >= 1) flight = null;
     }
     controls.update();
+    const sky = tickTime(dt);
+    world.update(dt, sky);
+    updateBirds(dt, sky.hour, camera, controls.target);
+    const reflect = layers.water.visible && updateRealism(dt);
+    world.updateVisibility(camera, sun, reflect);
+    renderer.info.reset();
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
   });

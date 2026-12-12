@@ -10,8 +10,9 @@ import * as THREE from 'three';
 import polygonClipping from 'polygon-clipping';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { polylineCapsules, segmentsOf, rng, footprint, pointInPolygon } from './geometry.js';
-import { placeAll } from './placement.js';
-import { FLOATING } from './model.js';
+import { placeAll, placeTrees, towerAngle, wallOverlap } from './placement.js';
+import { createInstancer, trackInstances } from './instances.js';
+import { FLOATING, TREE_VARIANTS } from './model.js';
 import { createTerrain, lowest, rectPoints } from './terrain.js';
 import { gardenPlots, PATTERNS, ringArea, ringBounds } from './gardens.js';
 import { createSmoke } from './smoke.js';
@@ -20,7 +21,6 @@ import { windowLight, hearth } from './sun.js';
 
 export const HOUSE_VARIANTS = ['house_a', 'house_b', 'house_c'];
 const WALL_COLORS = ['#a4573b', '#9c5a3c', '#b0623f', '#8f4c33', '#b86e4c', '#a86a4a', '#c58a64'];   // brick
-const TINTED = new Set(['wall', 'roof']);   // house materials coloured per instance
 const SMOKERS = 0.34;     // share of chimneys that light up now and then
 const MILL_TURN = 0.35;   // rad/s a post mill turns into a new wind
 const SAIL_SPIN = 0.16;   // sail speed (rad/s) per m/s of wind
@@ -29,6 +29,7 @@ const SMOKE_DAY = new THREE.Color(0.98, 0.97, 0.95);
 const SMOKE_NIGHT = new THREE.Color(0.05, 0.06, 0.085);
 const SMOKE_OPACITY = { day: 0.6, night: 1 };   // daylight shows smoke up; keep it lighter
 const ROOF_COLORS = ['#b3472d', '#a63e28', '#c25535', '#8f3a26', '#4a5560'];
+const FOLIAGE = new Set(['foliage', 'foliage_dark']);   // linden leaves: each tree a slightly different green
 const UNLABELLED = new Set(['Windmill', 'Wall tower', 'Barge', 'Ship']);
 const WALL_ASSET = { height: 6, thickness: 2.2 };   // wall_segment.glb native size
 const QUAY_EDGE = 5;     // quay walls are split so their top follows the ground (m)
@@ -246,7 +247,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   }
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(gw, gd).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: '#3f6878', roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: '#706751', roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.9 }),
   );
   water.position.set(gcx, 0, gcz);
   water.receiveShadow = true;
@@ -254,7 +255,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   world.water = water;
   const bed = new THREE.Mesh(
     new THREE.PlaneGeometry(gw, gd).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: '#2a3a36', roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: '#362c13', roughness: 1 }),
   );
   bed.position.set(gcx, -1.5, gcz);
   layers.terrain.add(bed);
@@ -284,44 +285,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   }
 
   // ---------------------------------------------------------------- instancing
-  const partsCache = new Map();
-  /** Asset -> [{geometry, material}] with transforms baked in (cached). */
-  function meshParts(name, colored) {
-    const key = `${name}:${colored}`;
-    if (!partsCache.has(key)) {
-      const root = assets[name];
-      root.updateMatrixWorld(true);
-      const parts = [];
-      root.traverse((o) => {
-        if (!o.isMesh) return;
-        const material = o.material.clone();
-        if (colored && TINTED.has(material.name)) material.color.set('#ffffff');
-        parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material });
-      });
-      partsCache.set(key, parts);
-    }
-    return partsCache.get(key);
-  }
-
-  /** One InstancedMesh per part of an asset; colorFor(materialName, i) may return a THREE.Color. */
-  function instanced(name, matrices, colorFor) {
-    const group = new THREE.Group();
-    if (!matrices.length) return group;
-    for (const { geometry, material } of meshParts(name, !!colorFor)) {
-      const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
-      mesh.userData.own = true;          // instance buffers only; geometry is shared
-      matrices.forEach((m, i) => {
-        mesh.setMatrixAt(i, m);
-        const c = colorFor?.(material.name, i);
-        if (c) mesh.setColorAt(i, c);
-      });
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      group.add(mesh);
-    }
-    return group;
-  }
+  const instanced = createInstancer(assets);
   const tmp = new THREE.Object3D();
   const matrix = (x, y, z, rotY, sx = 1, sy = 1, sz = 1) => {
     tmp.position.set(x, y, z);
@@ -396,6 +360,10 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   // The land top is one grid over the whole frame, lifted onto the terrain
   // (rebuilt when the relief changes) and cut to the land by an alpha mask
   // drawn from the land polygons (redrawn when canals or rivers change).
+  //
+  // Near the shore the mask holds the signed distance to it rather than
+  // in/out, so the filtered texture crosses 0.5 exactly on the bank line: a
+  // straight bank stays straight between texels instead of stepping (0.5 m).
   const maskCanvas = document.createElement('canvas');
   maskCanvas.width = 4096;
   maskCanvas.height = Math.round((4096 * gd) / gw);
@@ -403,13 +371,17 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   maskTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   landTop.alphaMap = maskTex;
   landTop.alphaTest = 0.5;
+  const MASK_BAND = 2;     // texels each side of the shore that hold a distance
+  const maskDist = new Float32Array(maskCanvas.width * maskCanvas.height);
 
   function drawLandMask(land) {
-    const g = maskCanvas.getContext('2d');
-    const sx = maskCanvas.width / gw;
-    const sz = maskCanvas.height / gd;
+    const W = maskCanvas.width;
+    const Hm = maskCanvas.height;
+    const g = maskCanvas.getContext('2d', { willReadFrequently: true });
+    const sx = W / gw;
+    const sz = Hm / gd;
     g.fillStyle = '#000';
-    g.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+    g.fillRect(0, 0, W, Hm);
     g.fillStyle = '#fff';
     for (const poly of land) {
       g.beginPath();
@@ -419,6 +391,50 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       }
       g.fill('evenodd');
     }
+
+    // distance (texels) from each texel centre near the shore to the nearest bank segment
+    maskDist.fill(MASK_BAND);
+    const touched = [];
+    for (const poly of land) {
+      for (const ring of poly) {
+        const pts = densify(ring.map(([x, z]) => [(x - x0) * sx, (z - z0) * sz]), 8);
+        for (let k = 0; k < pts.length; k++) {
+          const [ax, az] = pts[k];
+          const [bx, bz] = pts[(k + 1) % pts.length];
+          const dx = bx - ax;
+          const dz = bz - az;
+          const L2 = dx * dx + dz * dz;
+          const i0 = Math.max(0, Math.floor(Math.min(ax, bx) - MASK_BAND));
+          const i1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx) + MASK_BAND));
+          const j0 = Math.max(0, Math.floor(Math.min(az, bz) - MASK_BAND));
+          const j1 = Math.min(Hm - 1, Math.ceil(Math.max(az, bz) + MASK_BAND));
+          for (let j = j0; j <= j1; j++) {
+            for (let i = i0; i <= i1; i++) {
+              const px = i + 0.5 - ax;
+              const pz = j + 0.5 - az;
+              const t = L2 ? Math.max(0, Math.min(1, (px * dx + pz * dz) / L2)) : 0;
+              const d = Math.hypot(px - t * dx, pz - t * dz);
+              const n = j * W + i;
+              if (d < maskDist[n]) {
+                if (maskDist[n] === MASK_BAND) touched.push(n);
+                maskDist[n] = d;
+              }
+            }
+          }
+        }
+      }
+    }
+    // inside or out comes from the fill (a texel more than half covered has its centre on land)
+    const img = g.getImageData(0, 0, W, Hm);
+    const px = img.data;
+    for (const n of touched) {
+      const d = px[n * 4] >= 128 ? maskDist[n] : -maskDist[n];
+      const v = Math.round(127.5 + (d / MASK_BAND) * 127.5);
+      px[n * 4] = v;
+      px[n * 4 + 1] = v;
+      px[n * 4 + 2] = v;
+    }
+    g.putImageData(img, 0, 0);
     maskTex.needsUpdate = true;
   }
 
@@ -459,6 +475,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geometry.setIndex(index);
     geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
     groundMesh = new THREE.Mesh(geometry, landTop);
     groundMesh.receiveShadow = true;
     groundMesh.name = 'land';
@@ -550,6 +567,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     world.windmills = [];
     world.landmarks = [];
     for (const lm of world.model.landmarks) {
+      // Keep the editor pointer and collision footprint aligned with the mesh.
+      if (lm.asset === 'tower') lm.rot = towerAngle(world.model.walls, lm.pos) * 180 / Math.PI;
       const asset = lm.asset && assets[lm.asset];
       const obj = asset ? asset.clone(true) : placeholder(lm);
       const floating = FLOATING.has(lm.asset);
@@ -720,6 +739,26 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   }
 
   // ---------------------------------------------------------------- walls, houses, trees
+  const houseBatches = [], treeBatches = [];
+  const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), light = new THREE.Vector3();
+  world.visibleCounts = { houses: 0, trees: 0 };
+  world.updateVisibility = (camera, sun, reflect = false) => {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    light.subVectors(sun.position, sun.target.position).normalize();
+    const shadow = sun.shadow;
+    const pad = 2 * (shadow.camera.right - shadow.camera.left) / shadow.mapSize.x;
+    // Include the canal bed and foundations below the terrain.
+    const floor = Math.min(QUAY_FOOT, groundMesh.geometry.boundingBox.min.y) - 10;
+    let changed = false;
+    for (const select of houseBatches) if (select(frustum.planes, light, floor, pad, reflect)) changed = true;
+    for (const select of treeBatches) select(frustum.planes, light, floor, pad, reflect);
+    if (changed && lastHour !== null) setWindowLights(lastHour);
+    const count = (sum, group) => sum + (group.children[0]?.count || 0);
+    world.visibleCounts.houses = layers.houses.visible ? groups.houses.children.reduce(count, 0) : 0;
+    world.visibleCounts.trees = layers.trees.visible ? groups.trees.children.reduce(count, 0) : 0;
+  };
+
   function buildPlaced() {
     const placement = placeAll(world.model, layout);
     world.placement = placement;
@@ -727,7 +766,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     clear(groups.walls);
     const wallMatrices = [];
     for (const w of world.model.walls) {
-      for (const [ax, az, bx, bz] of segmentsOf(w.points, w.closed)) {
+      for (const [ax, az, bx, bz] of placement.wallSpans.get(w.id)) {
         // pieces short enough to follow the ground, each at its lower end
         const len = Math.hypot(bx - ax, bz - az);
         const k = Math.max(1, Math.ceil(len / WALL_PIECE));
@@ -735,14 +774,16 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
           const [pax, paz] = [ax + ((bx - ax) * s) / k, az + ((bz - az) * s) / k];
           const [pbx, pbz] = [ax + ((bx - ax) * (s + 1)) / k, az + ((bz - az) * (s + 1)) / k];
           wallMatrices.push(matrix((pax + pbx) / 2, Math.min(ground(pax, paz), ground(pbx, pbz)), (paz + pbz) / 2,
-            -Math.atan2(bz - az, bx - ax), len / k + w.thickness * 0.7, w.height / WALL_ASSET.height, w.thickness / WALL_ASSET.thickness));
+            -Math.atan2(bz - az, bx - ax), len / k + 2 * wallOverlap(w), w.height / WALL_ASSET.height, w.thickness / WALL_ASSET.thickness));
         }
       }
     }
     groups.walls.add(instanced('wall_segment', wallMatrices));
-    groups.walls.add(instanced('tower', placement.towers.map(([x, z]) => matrix(x, ground(x, z), z, 0, 0.85, 0.85, 0.85))));
+    groups.walls.add(instanced('tower', placement.towers.map(([x, z], i) =>
+      matrix(x, ground(x, z), z, -placement.towerAngles[i], 0.85, 0.85, 0.85))));
 
     clear(groups.houses);
+    houseBatches.length = 0;
     windowSets = [];
     const byVariant = HOUSE_VARIANTS.map(() => []);
     const records = HOUSE_VARIANTS.map(() => []);
@@ -761,9 +802,9 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
         if (matName === 'roof') return pick(ROOF_COLORS, records[v][i], 2);
         return null;
       });
-      group.children.forEach((m) => { m.userData.houses = records[v]; });
-      const glass = group.children.find((m) => m.material.name === 'window');
-      if (glass) lightWindows(glass, records[v]);
+      for (const rec of records[v]) rec.seed = windowSeed(rec);
+      houseBatches.push(trackInstances(group, matrices, records[v]));
+      for (const mesh of group.children) if (mesh.material.name === 'window') lightWindows(mesh);
       groups.houses.add(group);
     });
     lastHour = null;                     // new houses: set their window lights next frame
@@ -771,9 +812,31 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     world.smoke = createSmoke(smokeSources);
     groups.houses.add(world.smoke);
 
+    buildTrees(placement);
+  }
+
+  function buildTrees(placement) {
     clear(groups.trees);
-    groups.trees.add(instanced('tree', placement.trees.map(([x, z, s]) =>
-      matrix(x, ground(x, z), z, rng(Math.round(x * 31 + z * 17))() * Math.PI * 2, s, s, s))));
+    treeBatches.length = 0;
+    function addTrees(name, matrices, colorFor) {
+      const group = instanced(name, matrices, colorFor);
+      treeBatches.push(trackInstances(group, matrices));
+      groups.trees.add(group);
+    }
+    const byTree = [[], ...TREE_VARIANTS.map(() => [])];      // fruit trees, then the lindens
+    for (const [x, z, s, v] of placement.trees) byTree[v + 1].push([x, z, s]);
+    const treeMatrix = ([x, z, s]) => matrix(x, ground(x, z), z, rng(Math.round(x * 31 + z * 17))() * Math.PI * 2, s, s, s);
+    addTrees('tree', byTree[0].map(treeMatrix));
+    TREE_VARIANTS.forEach((name, v) => {
+      const spots = byTree[v + 1];
+      // a multiplier on the modelled greens (light and dark stay apart), fixed by position
+      const greens = spots.map(([x, z]) => {
+        const r = rng(Math.round(x * 13 + z * 29) + 3);
+        const k = 0.85 + 0.25 * r();
+        return new THREE.Color(k * (0.95 + 0.12 * r()), k, k * (0.9 + 0.12 * r()));
+      });
+      addTrees(name, spots.map(treeMatrix), (matName, i) => (FOLIAGE.has(matName) ? greens[i] : null));
+    });
 
     world.counts = { houses: placement.houses.length, trees: placement.trees.length, towers: placement.towers.length };
   }
@@ -799,7 +862,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     byVariant.forEach((matrices, v) => {
       const local = flues(HOUSE_VARIANTS[v]);
       matrices.forEach((m, i) => {
-        const house = windowSeed(records[v][i]);
+        const house = records[v][i].seed;
         for (const f of local) {
           p.copy(f).applyMatrix4(m);
           const r = rng(Math.round(p.x * 13 + p.z * 7) + 5);
@@ -823,16 +886,15 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     return [r(), r(), r()];
   }
 
-  function lightWindows(mesh, recs) {
+  function lightWindows(mesh) {
     const geo = mesh.geometry.clone();                            // the cached one is shared
-    const level = new THREE.InstancedBufferAttribute(new Float32Array(recs.length), 1);
+    const level = new THREE.InstancedBufferAttribute(new Float32Array(mesh.count), 1);
     level.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aLight', level);
     mesh.geometry = geo;
     mesh.userData.dispose = () => geo.dispose();
     glowing(mesh.material);
-    const seeds = recs.map(windowSeed);
-    windowSets.push({ level, seeds });
+    windowSets.push({ level, records: mesh.userData.houses });
   }
 
   function glowing(material) {
@@ -851,8 +913,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   }
 
   function setWindowLights(hour) {
-    for (const { level, seeds } of windowSets) {
-      for (let i = 0; i < seeds.length; i++) level.array[i] = windowLight(hour, seeds[i]);
+    for (const { level, records } of windowSets) {
+      for (let i = 0; i < records.length; i++) level.array[i] = windowLight(hour, records[i].seed);
       level.needsUpdate = true;
     }
   }
@@ -886,7 +948,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   };
 
   // ---------------------------------------------------------------- rebuild
-  const ALL = ['canals', 'rivers', 'walls', 'roads', 'rows', 'bridges', 'landmarks', 'gardens'];
+  const ALL = ['canals', 'rivers', 'walls', 'roads', 'rows', 'bridges', 'landmarks', 'gardens', 'trees'];
   /** Rebuild what depends on the changed kinds (default: everything). */
   world.rebuild = (kinds = ALL) => {
     const k = new Set(kinds);
@@ -894,9 +956,12 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     if (k.has('canals') || k.has('rivers')) buildLand();
     if (k.has('roads') || k.has('canals') || k.has('rivers')) buildRoads();
     if (k.has('bridges')) buildBridges();
-    if (k.has('landmarks')) buildLandmarks();
+    if (k.has('landmarks') || k.has('walls')) buildLandmarks();
     if (k.has('gardens') || k.has('canals') || k.has('rivers')) buildGardens();   // water cuts gardens
-    buildPlaced();
+    if (k.size === 1 && k.has('trees') && world.placement) {
+      Object.assign(world.placement, placeTrees(world.model, layout, world.placement));
+      buildTrees(world.placement);
+    } else buildPlaced();
     world.lastBuildMs = Math.round(performance.now() - t0);
     for (const fn of listeners) fn(k);
   };

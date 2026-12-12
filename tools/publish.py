@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Build the read-only viewer locally, or publish it over SSH with --publish."""
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def publish_target():
+    result = subprocess.run(
+        ['git', 'config', '--local', '--get', 'gouda.publishTarget'],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    target = result.stdout.strip()
+    if result.returncode or not re.fullmatch(r'[\w][\w.-]*:(?:/[\w-][\w.-]*)+/?', target):
+        raise SystemExit('Set gouda.publishTarget in local Git config to SSH_ALIAS:/absolute/path/')
+    return target
+
+
+def build(out):
+    files = ['src/style.css', 'public/textures/map.jpg',
+             'public/data/layout.json', 'public/data/scene.json', 'public/data/terrain.json']
+    for pattern in ('src/scene/*.js', 'public/assets/*.glb'):
+        matches = sorted(ROOT.glob(pattern))
+        if not matches:
+            raise FileNotFoundError(pattern)
+        files.extend(p.relative_to(ROOT) for p in matches)
+    for name in files:
+        target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if name in ('public/data/scene.json', 'public/data/layout.json'):
+            data = json.loads((ROOT / name).read_text())
+            data['landmarks'] = [lm for lm in data['landmarks'] if lm.get('asset')]
+            target.write_text(json.dumps(data, separators=(',', ':')))
+        else:
+            shutil.copy2(ROOT / name, target)
+
+    html = (ROOT / 'index.html').read_text()
+    html = ''.join(line for line in html.splitlines(True)
+                   if 'data-edit' not in line and 'data-debug' not in line)
+    lines = []
+    skip = False
+    for line in (ROOT / 'src/main.js').read_text().splitlines(True):
+        if line.strip() in ('// dev-start', '// dev-end'):
+            if skip == (line.strip() == '// dev-start'):
+                raise ValueError('Unbalanced development markers')
+            skip = not skip
+        elif not skip and not line.rstrip().endswith('// dev-only'):
+            lines.append(line)
+    js = ''.join(lines)
+    if skip or any(s in js for s in ('./editor/', './debug.js', 'window.gouda', 'startEditor')):
+        raise ValueError('Check development markers before publishing')
+    (out / 'index.html').write_text(html)
+    (out / 'src/main.js').write_text(js)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--dry-run', action='store_true', help='check files locally without SSH')
+    mode.add_argument('--publish', action='store_true', help='upload to the locally configured SSH destination')
+    args = parser.parse_args()
+    if args.publish:
+        target = publish_target()
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        build(out)
+        files = sorted(p for p in out.rglob('*') if p.is_file())
+        print(f'{len(files)} viewer files', flush=True)
+        if args.dry_run:
+            for path in files:
+                print(path.relative_to(out))
+            return
+        subprocess.run(['rsync', '-rtcz', '--delay-updates', '--itemize-changes',
+                        '--chmod=D755,F644', '-e', 'ssh', tmp + '/', target], check=True)
+
+
+if __name__ == '__main__':
+    main()

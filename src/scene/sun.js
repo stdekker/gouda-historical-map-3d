@@ -90,3 +90,9 @@ export function clockText(hour) {
   const m = Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6);
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
+
+// Half-width in metres. Low viewing angles need more room beyond the target.
+export function shadowExtent(distance, elevation, aspect) {
+  const span = distance * Math.max(1.6, aspect) * (1 + Math.max(0, 0.6 - elevation));
+  return Math.min(1300, Math.max(96, span));
+}

@@ -17,8 +17,11 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
-  <aside class="panel">
-    <h1>Gouda <span>ca. 1650</span></h1>
+  <details class="panel" open>
+    <summary aria-label="Gouda ca. 1650 options">
+      <h1>Gouda <span>ca. 1650</span></h1>
+    </summary>
+    <div class="panel-options">
     <p class="source">After Joan Blaeu's town plan. Placeholder geometry.</p>
     <fieldset>
       <legend>Layers</legend>
@@ -32,8 +35,14 @@
       <label><input type="checkbox" data-layer="bridges" checked> Bridges</label>
       <label><input type="checkbox" data-layer="gardens" checked> Gardens</label>
       <label><input type="checkbox" data-layer="trees" checked> Trees</label>
+      <label><input type="checkbox" data-layer="birds" checked> Birds</label>
       <label><input type="checkbox" data-layer="labels" checked> Labels</label>
       <label><input type="checkbox" data-debug> Debug</label>
+    </fieldset>
+    <fieldset>
+      <legend>Graphics</legend>
+      <label><input type="checkbox" data-realism disabled> Realism</label>
+      <small data-realism-info>Water reflections</small>
     </fieldset>
     <fieldset class="relief">
       <legend>Terrain relief</legend>
@@ -66,7 +75,8 @@
     </fieldset>
     <button type="button" class="edit-toggle" data-edit>Edit scene</button>
     <p class="status">Loading…</p>
-  </aside>
+    </div>
+  </details>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

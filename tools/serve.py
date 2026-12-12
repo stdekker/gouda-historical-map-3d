@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
 Local dev server for the Gouda scene: serves the project folder and lets the
-in-browser editor save public/data/scene.json.
+in-browser editor save public/data/scene.local.json.
 
     python3 tools/serve.py            # http://127.0.0.1:8765/
     python3 tools/serve.py --port 9000
+    python3 tools/serve.py --share    # prepare the saved local map for Git
 
 API
   GET  /api/ping   -> {"save": true}
-  PUT  /api/scene  body: scene JSON. The previous scene.json is copied to
+  PUT  /api/scene  body: scene JSON. The previous local scene is copied to
                    public/data/history/scene-<timestamp>.json (the newest 50
                    are kept), then the new file is written atomically.
 
@@ -26,11 +27,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 DATA = os.path.join(ROOT, 'public', 'data')
-SCENE = os.path.join(DATA, 'scene.json')
+SHARED = os.path.join(DATA, 'scene.json')
+SCENE = os.path.join(DATA, 'scene.local.json')
 HISTORY = os.path.join(DATA, 'history')
 KEEP = 50
 MAX_BYTES = 20 * 1024 * 1024
-KINDS = ('walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks', 'gardens')
+KINDS = ('walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks', 'gardens', 'trees')
 
 
 def validate(scene):
@@ -87,6 +89,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == '/public/data/scene.json' and os.path.isfile(SCENE):
+            self.send_response(302)
+            self.send_header('Location', '/public/data/scene.local.json')
+            self.end_headers()
+            return
         if self.path == '/api/ping':
             return self._json(200, {'save': True})
         return super().do_GET()
@@ -115,7 +122,7 @@ class Handler(SimpleHTTPRequestHandler):
         with open(tmp, 'w', encoding='utf-8') as f:
             f.write(dumps(scene))
         os.replace(tmp, SCENE)
-        self.log_message('saved scene.json (backup %s)', saved_backup)
+        self.log_message('saved scene.local.json (backup %s)', saved_backup)
         return self._json(200, {'ok': True, 'backup': saved_backup, 'savedAt': time.time()})
 
 
@@ -123,7 +130,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--bind', default='127.0.0.1')
+    ap.add_argument('--share', action='store_true', help='copy the saved local scene into the Git version and exit')
     a = ap.parse_args()
+    if a.share:
+        if not os.path.isfile(SCENE):
+            ap.error('Save a local scene first.')
+        with open(SCENE, encoding='utf-8') as f:
+            scene = json.load(f)
+        err = validate(scene)
+        if err:
+            ap.error(err)
+        with open(SHARED + '.tmp', 'w', encoding='utf-8') as f:
+            f.write(dumps(scene))
+        os.replace(SHARED + '.tmp', SHARED)
+        print('Updated public/data/scene.json. Review with git diff -- public/data/scene.json')
+        return
     httpd = ThreadingHTTPServer((a.bind, a.port), partial(Handler, directory=ROOT))
     print('Serving %s at http://%s:%d/  (editor saves enabled)' % (ROOT, a.bind, a.port), flush=True)
     try:
