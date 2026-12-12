@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the read-only viewer locally, or publish it over SSH with --publish."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -22,9 +23,14 @@ def publish_target():
     return target
 
 
+def versioned_url(out, path):
+    digest = hashlib.sha256((out / path).read_bytes()).hexdigest()[:16]
+    return f'./{path}?v={digest}'
+
+
 def build(out):
     files = ['LICENSE', 'LICENSES/PolyForm-Noncommercial-1.0.0.txt', 'LICENSES/CC-BY-NC-SA-4.0.txt',
-             'src/style.css', 'public/textures/map.jpg',
+             'LICENSES/Octicons.txt', 'src/style.css', 'public/textures/map.jpg',
              'public/data/layout.json', 'public/data/scene.json', 'public/data/terrain.json']
     for pattern in ('src/scene/*.js', 'public/assets/*.glb'):
         matches = sorted(ROOT.glob(pattern))
@@ -56,8 +62,22 @@ def build(out):
     js = ''.join(lines)
     if skip or any(s in js for s in ('./editor/', './debug.js', 'window.gouda', 'startEditor')):
         raise ValueError('Check development markers before publishing')
-    (out / 'index.html').write_text(html)
+    map_path = 'public/textures/map.jpg'
+    js = js.replace(map_path, versioned_url(out, map_path))
     (out / 'src/main.js').write_text(js)
+
+    # The host caches JS and CSS as immutable. Resolve nested imports from
+    # the fresh HTML so even unchanged modules pick up changed dependencies.
+    imports = {f'./{path}': versioned_url(out, path)
+               for path in files if str(path).endswith('.js')}
+    start = html.index('<script type="importmap">') + len('<script type="importmap">')
+    end = html.index('</script>', start)
+    config = json.loads(html[start:end])
+    config['imports'].update(imports)
+    html = html[:start] + json.dumps(config, indent=2) + html[end:]
+    html = html.replace('./src/main.js', versioned_url(out, 'src/main.js'))
+    html = html.replace('src/style.css', versioned_url(out, 'src/style.css'))
+    (out / 'index.html').write_text(html)
 
 
 def main():
