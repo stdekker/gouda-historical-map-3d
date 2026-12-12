@@ -203,7 +203,7 @@ function refreshPlaces(world) {
   places.append(overview);
   const seen = new Set();
   for (const lm of world.model.landmarks) {
-    if (seen.has(lm.name) || lm.asset === 'tower' || lm.asset === 'boat') continue;
+    if (!lm.name?.trim() || seen.has(lm.name) || lm.asset === 'tower' || lm.asset === 'boat') continue;
     seen.add(lm.name);
     const btn = document.createElement('button');
     btn.textContent = lm.name;
@@ -229,6 +229,23 @@ function flyTo(x, z, dist, overview = false) {
 /** Deep link: index.html#Stadhuis starts at that landmark; #@x,z[,distance] at a world position. */
 function applyDeepLink(world) {
   const hashName = decodeURIComponent(location.hash.slice(1));
+  if (!hashName) {
+    const hall = world.model.landmarks.find(l => l.asset === 'townhall');
+    if (hall) {
+      const [x, z] = hall.pos;
+      if (camera.aspect < 1 && window.innerWidth <= 600) {
+        // Stack the landmarks above the bottom panel on phones.
+        controls.target.set(x + 90, 2, z + 134);
+        camera.position.set(x + 245, 247, z + 350);
+      } else {
+        // Face the Stadhuis from the southwest, with the Sint-Jan on the right.
+        controls.target.set(x + 17, 2, z + 26);
+        const zoomOut = Math.max(1, 1.6 / camera.aspect);
+        camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(-142, 122, 210), zoomOut);
+      }
+    }
+    return;
+  }
   const at = hashName.match(/^@(-?[\d.]+),(-?[\d.]+)(?:,([\d.]+))?$/);
   const lm = world.model.landmarks.find((l) => l.name === hashName);
   const start = at

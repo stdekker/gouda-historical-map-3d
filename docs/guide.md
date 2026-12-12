@@ -1,8 +1,11 @@
 # Gouda ca. 1650 project guide
 
 ## Publish the read-only viewer
-Publishing uses the shared `public/data/scene.json`. To include local edits, save and run
-`python3 tools/serve.py --share` first. Install rsync on both machines and configure an SSH alias
+Publishing defaults to the shared `public/data/scene.json` and warns if the editor save differs.
+To publish the editor version, save first and add `--local`. This makes the saved scene public
+without changing the Git copy. Unsaved browser edits are never included.
+
+Install rsync on both machines and configure an SSH alias
 in `~/.ssh/config`. Set the destination once per checkout using your alias and absolute directory.
 Git keeps this setting local. Use SSH keys or an agent for authentication.
 
@@ -10,6 +13,8 @@ Git keeps this setting local. Use SSH keys or an agent for authentication.
 git config --local gouda.publishTarget 'SSH_ALIAS:/absolute/path/'
 python3 tools/publish.py --dry-run   # list the public files locally
 python3 tools/publish.py --publish   # upload changed files
+python3 tools/publish.py --dry-run --local   # preview the editor build
+python3 tools/publish.py --publish --local   # publish the saved editor scene
 ```
 
 The viewer includes only landmarks with models. The editor, debug tools, scene history
@@ -41,6 +46,7 @@ Click **Edit scene** in the panel, or open `index.html?edit`. A tool bar appears
 | C | Canal | Draw a dug canal. The land, quays and water rebuild from it. |
 | R | Road | Draw a road. Houses and trees on it are removed; it only shows on land. |
 | H | House row | Draw a facade line. Houses fill it on the right of the drawing direction, gables facing the line. |
+| I | House | Click to place a single house. Choose a model, drag to move and use `[` or `]` to rotate. |
 | B | Bridge | Click on a canal. The bridge snaps across it and spans its width. |
 | L | Landmark | Click to place a placeholder landmark (see below). |
 | G | Garden | Click the corners of a garden; Enter or double-click closes it. See *Gardens* below. |
@@ -93,7 +99,7 @@ Canals and rivers cut through a garden: plots, paths and hedge stop at the water
   - the canal runs are chained into canal lines;
   - the wide natural water becomes river polygons;
   - the trees found on the map become editable trees. A `scene.json` from before trees were editable has no `trees` list; it gets the map's trees when it loads, and keeps them once saved.
-- **The analysis' infill houses** (those away from the canals) are not editable. They stay where the map has them and drop out wherever they would collide with something edited: a road, a row, a canal, a wall, a bridge landing or a landmark.
+- **Individual houses** are stored in the scene’s `houses` list. A grey crossed outline marks a blocked site. Drag it to a clear spot to restore the house. Older maps start with their existing rows and no individual houses.
 - **Re-running the analysis** leaves both maps alone. To take in a new analysis, use *Reset from map analysis*.
 - **Wind** is a scene-wide setting: `"wind": { "from": 225, "speed": 5 }`.
   - `from` is the compass direction the wind comes from, with map north (up, -z) as 0°. `speed` is in m/s, from 0 to 15.
@@ -114,7 +120,7 @@ Tick **Debug** in the panel, or open `index.html?debug`. The setting is remember
 - **Cursor readout**
   - World metres and **source-image pixels**, which are the coordinates `blender/landmarks.py` uses.
   - Whether the cursor is over land, water or a quay wall, and the ground height in m NAP (from the 2006 elevation map).
-  - The house under the cursor: its layout index, variant, ridge angle, scales, and whether it is in a canal row (and which canal) or infill.
+  - The house under the cursor, including its model, angle, scale and individual house or row ID.
   - The landmark under the cursor, as a ready-to-paste `landmarks.py` line.
   - The nearest canal run, with its width.
 - **Copy coordinates:** click (without dragging) to copy the source-pixel coordinates.
@@ -128,7 +134,7 @@ Tick **Debug** in the panel, or open `index.html?debug`. The setting is remember
 
 **Terrain** and **Water** are separate toggles. **Terrain** hides the land, quays, surroundings and canal bed, so you can look at the placed models on their own. The historic map stays visible as a flat sheet over the whole frame, following the terrain height, unless **Historic map** is unticked too. **Water** hides only the water surface.
 
-The debug view follows the edited scene. Canal ids, landmark footprints and the house readout (which row a house belongs to, or infill) come from the live model, and the stats show how long the last rebuild took.
+The debug view follows the edited scene. Canal IDs, landmark footprints and house details come from the live model. The stats show how long the last rebuild took.
 
 ## How it is built
 
@@ -223,7 +229,7 @@ blender/run.sh blender/terrain.py
 **House placement in the browser** (`src/scene/placement.js`) uses the same collision rules as `houses.py`:
 1. Fixed obstacles first: walls and towers, roads, a street at both ends of every bridge, and landmark footprints.
 2. Then the house rows, in order.
-3. Then the analysis' infill houses that still fit and are not in a garden.
+3. Then individually placed houses that fit outside gardens.
 4. Then the trees: the gardens' fruit trees, and the scene's trees outside gardens.
 
 Every house also keeps 2.5 m clear of all water.

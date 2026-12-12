@@ -288,7 +288,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
       const [hx, hy] = toPx(rec.x, rec.z);
       lines.push('', `house   #${rec.index} ${rec.variant}`, `        at (${hx}, ${hy}) px`,
         `        ridge ${(-THREE.MathUtils.radToDeg(rec.rot)).toFixed(0)}°  height ×${rec.hs}  depth ×${rec.sx}  width ×${rec.sz}`,
-        rec.src !== -1 ? `        in ${rec.src} (gable faces the row line)` : '        infill from the map analysis (gable faces open space)');
+        `        source: ${rec.src}`);
     } else {
       let o = top.object;
       while (o && !o.userData?.landmark && !o.userData?.bridge) o = o.parent;

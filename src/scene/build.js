@@ -601,6 +601,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       const sails = obj.getObjectByName('sails');
       if (sails) world.mills.push(sails);
       if (lm.asset === 'windmill') world.windmills.push(obj);   // turned into the wind in update()
+      if (!lm.name?.trim()) continue;
       if (!asset) {
         label(groups.landmarkLabels, `${lm.name} · placeholder`, lm.pos[0], y + lm.size[2] + 6, lm.pos[1], 'label label-placeholder');
       } else if (!UNLABELLED.has(lm.name)) {
@@ -966,7 +967,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   };
 
   // ---------------------------------------------------------------- rebuild
-  const ALL = ['canals', 'rivers', 'walls', 'roads', 'rows', 'bridges', 'landmarks', 'gardens', 'trees'];
+  const ALL = ['canals', 'rivers', 'walls', 'roads', 'rows', 'houses', 'bridges', 'landmarks', 'gardens', 'trees'];
   /** Rebuild what depends on the changed kinds (default: everything). */
   world.rebuild = (kinds = ALL) => {
     const k = new Set(kinds);

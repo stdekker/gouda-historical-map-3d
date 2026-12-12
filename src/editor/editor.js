@@ -23,9 +23,10 @@ const TOOLS = [
   { id: 'canals', key: 'c', label: 'Canal', hint: 'Click to add canal points; Enter or double-click to finish. The land and quays rebuild.' },
   { id: 'roads', key: 'r', label: 'Road', hint: 'Click to add road points; Enter or double-click to finish. Houses on the road are removed.' },
   { id: 'rows', key: 'h', label: 'House row', hint: 'Draw the facade line. Houses stand on the right of the drawing direction, gables facing the line (flip in the properties).' },
+  { id: 'houses', key: 'i', label: 'House', hint: 'Click to place one house. Drag to move it, rotate with [ and ], or choose a model in the properties.' },
   { id: 'bridges', key: 'b', label: 'Bridge', hint: 'Click on a canal to place a bridge across it.' },
   { id: 'landmarks', key: 'l', label: 'Landmark', hint: 'Click to place a placeholder landmark; name it and pick a model later.' },
-  { id: 'gardens', key: 'g', label: 'Garden', hint: 'Click the corners of a garden; Enter or double-click to close it. It is cut into plots with paths; infill houses and trees inside give way.' },
+  { id: 'gardens', key: 'g', label: 'Garden', hint: 'Click the corners of a garden; Enter or double-click to close it. Individual houses and trees inside give way.' },
   { id: 'trees', key: 'e', label: 'Tree', hint: 'Click to plant a linden; keep clicking to plant more. A new tree is the type last picked in the properties, else a random one. Trees on a house, road or water, or in a garden, are left out: grey with a cross.' },
 ];
 const SNAP = 4;            // m
@@ -137,7 +138,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
 
   function refreshOverlay() {
     const spans = ed.drag?.kind === 'walls' ? null : world.placement.wallSpans;
-    overlay.drawAll(model(), world.placement.treeRejects, spans);
+    overlay.drawAll(model(), { trees: world.placement.treeRejects, houses: world.placement.houseRejects }, spans);
     const item = selected();
     overlay.drawSelection(ed.sel?.kind, item, spans);
     if (item && ed.sel.towers) {
@@ -424,8 +425,8 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
    * near the cursor on screen, then landmark footprints, then gardens.
    */
   function itemAt(e, ground) {
-    const bridge = ground && objectAt(['bridges'], ground);
-    if (bridge) return bridge;
+    const building = ground && objectAt(['bridges', 'houses'], ground);
+    if (building) return building;
     const tree = ground && treeAt(e, ground, false);
     if (tree) return tree;
     let best = null;
@@ -560,6 +561,9 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
 
   function placeAt(kind, p) {
     const item = change([kind], () => {
+      if (kind === 'houses') {
+        return create(model(), kind, { pos: p.map(r2), variant: ed.houseVariant ?? 0 });
+      }
       if (kind === 'bridges') {
         const b = create(model(), 'bridges', { pos: [r2(p[0]), r2(p[1])] });
         if (!snapBridge(b)) message('No canal here: the bridge was placed as is. Drag it onto a canal to snap.', 'warn');
@@ -605,7 +609,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
     if (!h) {
       // pressing on an unselected bridge, landmark or tree selects it and starts dragging it
       const hit = itemAt(e, ground);
-      if (!hit || !['bridges', 'landmarks', 'trees'].includes(hit.kind)) return;
+      if (!hit || !['bridges', 'landmarks', 'houses', 'trees'].includes(hit.kind)) return;
       // a tree only near the cursor on screen (zoomed out) is selected on click, not dragged: the map pans
       if (hit.kind === 'trees' && !onTree(e, ground, find('trees', hit.id), false)) return;
       select(hit);
@@ -721,7 +725,7 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       else message('Click the selected wall to add a tower. Esc exits tower editing.', 'warn');
     } else if (ed.tool === 'select') {
       select(itemAt(e, ground));
-    } else if (ed.tool === 'bridges' || ed.tool === 'landmarks') {
+    } else if (ed.tool === 'bridges' || ed.tool === 'landmarks' || ed.tool === 'houses') {
       placeAt(ed.tool, ground);
     } else if (ed.tool === 'trees') {
       plantTree(ground);
@@ -836,6 +840,17 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
       <button type="button" data-do="quayRows">Add house rows on both quays</button>`,
     rivers: () => '<p class="muted">Natural water from the map analysis. Drag its vertices to reshape it.</p>',
     roads: () => num('Width (m)', 'width', 0.5, 'min="1"'),
+    houses: (item) => {
+      const why = world.placement.houseRejects[item.id];
+      const reasons = { collision: 'overlaps another object', garden: 'inside a garden', water: 'too close to water', frame: 'outside the map' };
+      return `<label>House model<select data-key="variant">
+        <option value="0">A · Cobbler’s shop</option>
+        <option value="1">B · Brick dwelling</option>
+        <option value="2">C · Weaver’s cottage</option>
+      </select></label>
+      ${num('Rotation (°)', 'rot', 5)}
+      ${why ? `<p>House hidden because it is blocked (${reasons[why]}). Drag it to a clear spot.</p>` : ''}`;
+    },
     rows: () => `<label>Houses on the
         <select data-key="side"><option value="right">right</option><option value="left">left</option></select> of the line</label>
       <button type="button" data-do="flip">Flip side</button>
@@ -901,7 +916,11 @@ export function createEditor({ scene: scene3, camera, renderer, controls, world,
         }
         if (input.dataset.key === 'asset') val = val || null;
         if (input.dataset.key === 'scale') val = Math.min(3, Math.max(0.2, val));
-        if (input.dataset.key === 'variant') ed.treeVariant = val = Number(val);   // new trees take the last one picked
+        if (input.dataset.key === 'variant') {
+          val = Number(val);
+          if (kind === 'houses') ed.houseVariant = val;
+          else ed.treeVariant = val;
+        }
         change([kind], () => {
           setPath(item, input.dataset.key, val);
           // a real model brings its own footprint (blender/landmarks.py CLEARANCE)

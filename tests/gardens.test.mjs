@@ -33,21 +33,19 @@ test('plots stay inside an L-shaped garden, repeatably', () => {
   assert.notDeepEqual(gardenPlots(g).plots.map((p) => p.color), gardenPlots({ ...g, seed: 43 }).plots.map((p) => p.color));
 });
 
-test('a garden clears the infill houses and map trees inside it, but not row houses', () => {
+test('a garden clears individual houses and map trees inside it, but not row houses', () => {
   const scene = seedFromLayout(layout);
+  const [cx, cz] = scene.trees[0].pos;
+  const house = create(scene, 'houses', { pos: [cx, cz] });
   const base = placeAll(scene, layout);
-  const infill = base.houses.filter((h) => h[7] === -1);
-  const rowHouse = base.houses.find((h) => h[7] !== -1);
-  // a garden round a cluster of infill houses and one row house
-  const [cx, cz] = infill[Math.floor(infill.length / 2)];
+  const rowHouse = base.houses.find((h) => h[7] !== house.id);
   const square = (x, z, r) => [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]];
   create(scene, 'gardens', { polygon: square(cx, cz, 30), seed: 5 });
   create(scene, 'gardens', { polygon: square(rowHouse[0], rowHouse[1], 6), seed: 6, trees: 0 });
   const after = placeAll(migrate(JSON.parse(JSON.stringify(scene))), layout);
   const inside = (h) => pointInPolygon(h[0], h[1], square(cx, cz, 30));
-  assert.ok(base.houses.filter((h) => h[7] === -1 && inside(h)).length > 0);
-  assert.equal(after.houses.filter((h) => h[7] === -1 && inside(h)).length, 0);
-  assert.ok(after.rejects['infill garden'] > 0);
+  assert.ok(base.houses.some((h) => h[7] === house.id));
+  assert.equal(after.houseRejects[house.id], 'garden');
   assert.ok(after.houses.some((h) => h[0] === rowHouse[0] && h[1] === rowHouse[1]), 'row house kept');
   const mapTreesInside = after.trees.filter(([x, z, s]) => inside([x, z]) && s > 0.75);
   assert.equal(mapTreesInside.length, 0);

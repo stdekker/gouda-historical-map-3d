@@ -13,7 +13,7 @@ import { QUAY, footprint, rng } from './geometry.js';
 import { normWind, WIND_DEFAULT } from './wind.js';
 
 export const VERSION = 1;
-export const KINDS = ['walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks', 'gardens', 'trees'];
+export const KINDS = ['walls', 'canals', 'rivers', 'roads', 'rows', 'houses', 'bridges', 'landmarks', 'gardens', 'trees'];
 
 export const DEFAULTS = {
   walls: { points: [], closed: true, height: 6, thickness: 2.2, towerSpacing: 110 },
@@ -21,6 +21,7 @@ export const DEFAULTS = {
   rivers: { polygon: [] },
   roads: { points: [], width: 6 },
   rows: { points: [], side: 'right', setback: 0, seed: 1, variants: [0, 1, 2], alleyChance: 0.08, heightRange: [0.9, 1.25] },
+  houses: { pos: [0, 0], rot: 0, variant: 0 },
   bridges: { pos: [0, 0], rot: 0, span: 10, width: 6 },   // span: water width crossed
   landmarks: { name: 'New landmark', asset: null, pos: [0, 0], rot: 0, size: [20, 14, 18], notes: '' },
   // plot: [length along the axis, depth] (m); angle: plot direction in degrees, null = longest edge
@@ -42,7 +43,7 @@ export function treeVariant(tree) {
   return r < 0.5 ? 0 : r < 0.75 ? 1 : 2;
 }
 
-const PREFIX = { walls: 'wall', canals: 'canal', rivers: 'river', roads: 'road', rows: 'row', bridges: 'bridge', landmarks: 'landmark', gardens: 'garden', trees: 'tree' };
+const PREFIX = { walls: 'wall', canals: 'canal', rivers: 'river', roads: 'road', rows: 'row', houses: 'house', bridges: 'bridge', landmarks: 'landmark', gardens: 'garden', trees: 'tree' };
 
 /** Landmark assets that float (no clearance zone, placed at water level). */
 export const FLOATING = new Set(['ship', 'boat']);
@@ -50,7 +51,7 @@ const LANDMARK_HEIGHT = { church: 80, townhall: 40, gate: 26, tower: 20, windmil
 const FLOATING_SIZE = { ship: [26, 7, 20], boat: [8, 3, 3] };
 
 export function emptyScene() {
-  return { version: VERSION, ...Object.fromEntries(KINDS.map((k) => [k, []])), infill: { enabled: true }, wind: { ...WIND_DEFAULT } };
+  return { version: VERSION, ...Object.fromEntries(KINDS.map((k) => [k, []])), wind: { ...WIND_DEFAULT } };
 }
 
 /** A fresh id for kind, unique within scene. */
@@ -83,7 +84,7 @@ export function migrate(raw, layout = null) {
   }
   if (!Array.isArray(raw.trees) && layout) seedTrees(scene, layout);
   for (const t of scene.trees) t.variant = treeVariant(t);
-  scene.infill = { enabled: true, ...(raw.infill || {}) };
+  delete scene.infill;
   scene.wind = normWind(raw.wind);
   return scene;
 }

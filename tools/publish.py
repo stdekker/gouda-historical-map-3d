@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,10 +29,14 @@ def versioned_url(out, path):
     return f'./{path}?v={digest}'
 
 
-def build(out):
+def build(out, *, local=False):
+    scene_path = 'public/data/scene.json'
+    source = ROOT / ('public/data/scene.local.json' if local else scene_path)
+    if not source.is_file():
+        raise SystemExit(f'Missing {source.name}. Save the scene before publishing.')
     files = ['LICENSE', 'LICENSES/PolyForm-Noncommercial-1.0.0.txt', 'LICENSES/CC-BY-NC-SA-4.0.txt',
              'LICENSES/Octicons.txt', 'src/style.css', 'public/textures/map.jpg',
-             'public/data/layout.json', 'public/data/scene.json', 'public/data/terrain.json']
+             'public/data/layout.json', scene_path, 'public/data/terrain.json']
     for pattern in ('src/scene/*.js', 'public/assets/*.glb'):
         matches = sorted(ROOT.glob(pattern))
         if not matches:
@@ -40,8 +45,8 @@ def build(out):
     for name in files:
         target = out / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        if name in ('public/data/scene.json', 'public/data/layout.json'):
-            data = json.loads((ROOT / name).read_text())
+        if name in (scene_path, 'public/data/layout.json'):
+            data = json.loads((source if name == scene_path else ROOT / name).read_text())
             data['landmarks'] = [lm for lm in data['landmarks'] if lm.get('asset')]
             target.write_text(json.dumps(data, separators=(',', ':')))
         else:
@@ -62,8 +67,8 @@ def build(out):
     js = ''.join(lines)
     if skip or any(s in js for s in ('./editor/', './debug.js', 'window.gouda', 'startEditor')):
         raise ValueError('Check development markers before publishing')
-    map_path = 'public/textures/map.jpg'
-    js = js.replace(map_path, versioned_url(out, map_path))
+    for path in ('public/textures/map.jpg', scene_path):
+        js = js.replace(path, versioned_url(out, path))
     (out / 'src/main.js').write_text(js)
 
     # The host caches JS and CSS as immutable. Resolve nested imports from
@@ -78,6 +83,22 @@ def build(out):
     html = html.replace('./src/main.js', versioned_url(out, 'src/main.js'))
     html = html.replace('src/style.css', versioned_url(out, 'src/style.css'))
     (out / 'index.html').write_text(html)
+    return source
+
+
+def report_scene(source):
+    print(f'Scene source: {source.name}', flush=True)
+    draft = source.with_name('scene.local.json')
+    if source == draft or not draft.is_file():
+        return
+    try:
+        differs = json.loads(draft.read_text()) != json.loads(source.read_text())
+    except (OSError, ValueError):
+        print('Warning: Could not compare the local save. Using scene.json.', file=sys.stderr)
+        return
+    if differs:
+        print('Warning: scene.local.json differs from scene.json. Using the shared scene. '
+              'Add --local to use the saved editor version instead.', file=sys.stderr)
 
 
 def main():
@@ -85,12 +106,14 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--dry-run', action='store_true', help='check files locally without SSH')
     mode.add_argument('--publish', action='store_true', help='upload to the locally configured SSH destination')
+    parser.add_argument('--local', action='store_true', help='use the saved editor scene without changing the shared map')
     args = parser.parse_args()
     if args.publish:
         target = publish_target()
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        build(out)
+        source = build(out, local=args.local)
+        report_scene(source)
         files = sorted(p for p in out.rglob('*') if p.is_file())
         print(f'{len(files)} viewer files', flush=True)
         if args.dry_run:

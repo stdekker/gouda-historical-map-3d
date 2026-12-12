@@ -72,6 +72,23 @@ test('model: seed, ids, validate, migrate', () => {
   assert.deepEqual(m.canals, []);
 });
 
+test('individual houses replace automatic infill and survive saving and moving', () => {
+  const scene = migrate({ version: 1, infill: { enabled: true } });
+  const frame = { ground: { x0: -100, x1: 100, z0: -100, z1: 100 }, houses: [[35, 40, 0, 0, 1, 1, 1, -1]] };
+  assert.deepEqual(placeAll(scene, frame).houses, []);
+  const first = create(scene, 'houses', { pos: [0, 0], rot: 90, variant: 2 });
+  const second = create(scene, 'houses');
+  const saved = migrate(JSON.parse(JSON.stringify(scene)));
+  assert.equal(validate(saved), null);
+  const placed = placeAll(saved, frame);
+  assert.deepEqual(placed.houses, [[0, 0, -1.5708, 2, 1, 1, 1, first.id]]);
+  assert.equal(placed.houseRejects[second.id], 'collision');
+  saved.houses[1].pos = [20, 0];
+  assert.equal(placeAll(saved, frame).houses.length, 2);
+  create(saved, 'canals', { points: [[20, -40], [20, 40]], width: 8 });
+  assert.equal(placeAll(saved, frame).houseRejects[second.id], 'water');
+});
+
 test('seeded scene reproduces the analysis: rows on the quays, no overlaps', () => {
   const scene = seedFromLayout(layout);
   const { houses, trees, rejects } = placeAll(scene, layout);
@@ -80,7 +97,7 @@ test('seeded scene reproduces the analysis: rows on the quays, no overlaps', () 
   console.log(`rows=${scene.rows.length} row houses=${rowHouses.length} (analysis ${target}) ` +
     `infill=${houses.length - rowHouses.length} trees=${trees.length}`, rejects);
   assert.ok(Math.abs(rowHouses.length - target) / target < 0.15, 'row count within 15% of the analysis');
-  assert.ok(houses.length > 0.85 * layout.houses.length);
+  assert.equal(houses.length, rowHouses.length);
   assert.equal(overlappingPairs(houses), 0);
 
   // every row house: gable faces its row line and the nearest canal is in front of it
@@ -102,10 +119,12 @@ test('seeded scene reproduces the analysis: rows on the quays, no overlaps', () 
 
 test('a road through houses removes them', () => {
   const scene = seedFromLayout(layout);
-  const before = placeAll(scene, layout).houses.length;
+  const before = placeAll(scene, layout).houses;
+  const inRoad = before.filter(([x, z]) => nearestOnPolyline([[-300, -100], [300, 100]], x, z).d <= 4);
+  assert.ok(inRoad.length > 0);
   create(scene, 'roads', { points: [[-300, -100], [300, 100]], width: 8 });
   const { houses } = placeAll(scene, layout);
-  assert.ok(houses.length < before - 20, `${before} -> ${houses.length}`);
+  assert.ok(houses.length < before.length);
   for (const [x, z] of houses) {
     // centre of every remaining house is clear of the road strip
     const n = nearestOnPolyline([[-300, -100], [300, 100]], x, z);

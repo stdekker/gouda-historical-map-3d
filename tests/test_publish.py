@@ -8,6 +8,34 @@ from tools import publish
 
 
 class ViewerCacheTest(unittest.TestCase):
+    def test_local_scene_is_opt_in_and_changes_the_viewer_url(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / 'public/data'
+            data.mkdir(parents=True)
+            for name in ('LICENSE', 'LICENSES', 'index.html', 'src', 'public/assets',
+                         'public/textures', 'public/data/terrain.json', 'public/data/layout.json'):
+                (root / name).symlink_to(publish.ROOT / name)
+            shared = data / 'scene.json'
+            local = data / 'scene.local.json'
+            shared.write_text('{"landmarks":[],"rows":[1]}')
+            out = root / 'viewer'
+            with patch.object(publish, 'ROOT', root):
+                with self.assertRaises(SystemExit):
+                    publish.build(out, local=True)
+                local.write_text('{"landmarks":[{"asset":null}],"rows":[2]}')
+                self.assertEqual(publish.build(out), shared)
+                entry = publish.versioned_url(out, 'src/main.js')
+                self.assertEqual(publish.build(out, local=True), local)
+                self.assertEqual(json.loads((out / 'public/data/scene.json').read_text()),
+                                 {'landmarks': [], 'rows': [2]})
+                self.assertFalse((out / 'public/data/scene.local.json').exists())
+                self.assertIn(publish.versioned_url(out, 'public/data/scene.json'),
+                              (out / 'src/main.js').read_text())
+                self.assertNotEqual(entry, publish.versioned_url(out, 'src/main.js'))
+                self.assertIn(publish.versioned_url(out, 'src/main.js'), (out / 'index.html').read_text())
+                self.assertEqual(json.loads(shared.read_text())['rows'], [1])
+
     def test_nested_change_refreshes_import_without_changing_entry_point(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)

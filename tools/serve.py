@@ -32,7 +32,7 @@ SCENE = os.path.join(DATA, 'scene.local.json')
 HISTORY = os.path.join(DATA, 'history')
 KEEP = 50
 MAX_BYTES = 20 * 1024 * 1024
-KINDS = ('walls', 'canals', 'rivers', 'roads', 'rows', 'bridges', 'landmarks', 'gardens', 'trees')
+KINDS = ('walls', 'canals', 'rivers', 'roads', 'rows', 'houses', 'bridges', 'landmarks', 'gardens', 'trees')
 
 
 def validate(scene):

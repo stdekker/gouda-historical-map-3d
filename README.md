@@ -32,7 +32,8 @@ Open [the city overview](http://localhost:8765/) or go straight to [St. Janskerk
   to `public/data/scene.local.json`, which Git ignores.
 
 To contribute your saved map, run `python3 tools/serve.py --share` and review
-`git diff -- public/data/scene.json` before committing. The public viewer uses this shared map.
+`git diff -- public/data/scene.json` before committing. Publishing uses this shared map by default.
+Use `python3 tools/publish.py --publish --local` to publish your saved editor map without changing the shared file.
 
 ## Further reading
 

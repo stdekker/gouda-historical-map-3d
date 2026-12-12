@@ -3,7 +3,7 @@
 //
 // Order of precedence: fixed obstacles (city wall and towers, roads, bridge
 // landings, landmark zones), then the house rows in scene order, then the
-// analysis' infill houses that still fit and are not in a garden, then the
+// individually placed houses that fit outside gardens, then the
 // trees: the gardens' own fruit trees, and the scene's trees outside gardens.
 
 import {
@@ -126,7 +126,7 @@ export function inBox(b, x, z) {
 }
 
 /**
- * scene: the edited model; layout: the analysis (infill houses, frame).
+ * scene: the edited model; layout: the analysis frame.
  * Returns {houses, trees, towers, rejects, treeRejects, fp, water}. trees:
  * [x, z, scale, variant], variant -1 for a garden's fruit tree. treeRejects
  * maps the id of each scene tree that was left out to why ('garden', 'house', 'water', 'frame').
@@ -185,23 +185,23 @@ export function placeAll(scene, layout) {
     houses.push(...res.houses);
     count(res.rejects);
   }
-  // gardens keep the infill houses and the scene's trees out (house rows win)
+  // Gardens keep individual houses and scene trees out (house rows win).
   const gardens = (scene.gardens || []).filter((g) => g.polygon.length >= 3).map((g) => ({ g, b: ringBounds(g.polygon) }));
   const inGarden = (x, z) => gardens.some(({ g, b }) =>
     x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInPolygon(x, z, g.polygon));
-  const infillBlocked = (b) => isBlocked(b) || (boxSamples(b, 0.3).some(([x, z]) => inGarden(x, z)) ? 'garden' : null);
-
-  if (scene.infill?.enabled !== false) {
-    for (const [x, z, rot, variant, hs, sx = 1, sz = 1, src = -1] of layout.houses) {
-      if (src !== -1) continue;
-      const res = placeHouse(fp, infillBlocked, x, z, -rot, variant, sx, sz, hs, -1);
-      if (Array.isArray(res)) houses.push(res);
-      else count({ [`infill ${res}`]: 1 });
+  const houseBlocked = (b) => isBlocked(b) || (boxSamples(b, 0.3).some(([x, z]) => inGarden(x, z)) ? 'garden' : null);
+  const houseRejects = {};
+  for (const { id, pos, rot, variant } of scene.houses || []) {
+    const res = placeHouse(fp, houseBlocked, pos[0], pos[1], rad(rot), variant, 1, 1, 1, id);
+    if (Array.isArray(res)) houses.push(res);
+    else {
+      houseRejects[id] = res;
+      count({ [res]: 1 });
     }
   }
 
   const fruit = gardens.flatMap(({ g }) => gardenPlots(g).trees);
-  const placement = { houses, towers, towerAngles, towerSites, wallSpans, banks, rejects, fp, water, zones, inGarden, fruit };
+  const placement = { houses, houseRejects, towers, towerAngles, towerSites, wallSpans, banks, rejects, fp, water, zones, inGarden, fruit };
   return { ...placement, ...placeTrees(scene, layout, placement) };
 }
 

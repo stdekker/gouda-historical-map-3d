@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { offsetPolyline, segmentsOf } from '../scene/geometry.js';
+import { footprint, offsetPolyline, segmentsOf } from '../scene/geometry.js';
 import { TREE_CROWNS, treeVariant } from '../scene/model.js';
 
 /** Overlays float this far above the ground. */
@@ -18,6 +18,7 @@ export const COLORS = {
   rivers: '#39d0e0',
   roads: '#fff0b8',
   rows: '#4fe36a',
+  houses: '#ffcf83',
   bridges: '#ff9f1a',
   landmarks: '#ff3df0',
   gardens: '#b5e655',
@@ -39,9 +40,11 @@ export function shapeOf(kind, item) {
 /** Crown radius of a scene tree (m). */
 export const treeRadius = (tree) => TREE_CROWNS[treeVariant(tree)] * tree.scale;
 
-/** Oriented rectangle corners for bridges and landmarks. */
+/** Oriented rectangle corners for bridges, houses and landmarks. */
 export function rectOf(kind, item) {
-  const [hx, hz] = kind === 'bridges' ? [item.span / 2 + 1, item.width / 2] : [item.size[0] / 2, item.size[1] / 2];
+  const [depth, width] = kind === 'bridges' ? [item.span + 2, item.width]
+    : kind === 'houses' ? footprint(item.variant) : item.size;
+  const hx = depth / 2, hz = width / 2;
   const r = (item.rot * Math.PI) / 180;
   const ux = Math.cos(r);
   const uz = Math.sin(r);
@@ -71,15 +74,15 @@ export function itemSegments(kind, item, hidden = false, wallSpans = null) {
     if (hidden) add([[x - r, z - r, x + r, z + r], [x - r, z + r, x + r, z - r]], color);
     return out;
   }
-  if (kind === 'bridges' || kind === 'landmarks') {
+  if (kind === 'bridges' || kind === 'landmarks' || kind === 'houses') {
     const { corners, hx, ux, uz } = rectOf(kind, item);
-    const color = kind === 'bridges' ? COLORS.bridges : item.asset ? COLORS.landmarks : COLORS.placeholder;
+    const color = hidden ? COLORS.treeHidden : kind === 'landmarks' && !item.asset ? COLORS.placeholder : COLORS[kind];
     add(segmentsOf(corners, true), color);
     const [x, z] = item.pos;
     // +X direction (landmark front / bridge span direction); its tip is the rotate handle
     const [tx, tz] = pointerTip(kind, item);
     add([[x, z, tx, tz]], color);
-    if (kind === 'landmarks' && !item.asset) add(segmentsOf([corners[0], corners[2]]).concat(segmentsOf([corners[1], corners[3]])), color);
+    if (hidden || (kind === 'landmarks' && !item.asset)) add(segmentsOf([corners[0], corners[2]]).concat(segmentsOf([corners[1], corners[3]])), color);
     return out;
   }
   const { pts, closed } = shapeOf(kind, item);
@@ -168,11 +171,11 @@ export function createOverlay({ renderer, groundY }) {
 
   return {
     group,
-    /** hidden: ids of the trees left out of the scene (placement's treeRejects). */
+    /** Hidden houses and trees remain selectable to correct blocked positions. */
     drawAll(model, hidden = {}, wallSpans = null) {
       const segs = [];
-      for (const kind of ['rivers', 'gardens', 'canals', 'walls', 'roads', 'rows', 'bridges', 'landmarks', 'trees']) {
-        for (const item of model[kind]) segs.push(...itemSegments(kind, item, kind === 'trees' && item.id in hidden, wallSpans));
+      for (const kind of ['rivers', 'gardens', 'canals', 'walls', 'roads', 'rows', 'houses', 'bridges', 'landmarks', 'trees']) {
+        for (const item of model[kind]) segs.push(...itemSegments(kind, item, !!hidden[kind]?.[item.id], wallSpans));
       }
       setSegments(all, segs);
     },
