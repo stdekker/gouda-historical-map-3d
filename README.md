@@ -2,6 +2,16 @@
 
 A 3D placeholder model of Gouda inside the singels (the town moat), built on Joan Blaeu's town plan of about 1650 ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Plattegrond_van_de_stad_Gouda_binnen_de_singels,_ca._1650..jpg), public domain).
 
+## License and contributions
+
+- **Software** uses [PolyForm Noncommercial 1.0.0](LICENSES/PolyForm-Noncommercial-1.0.0.txt).
+- **Original models, artwork, scene data and documentation** use
+  [CC BY-NC-SA 4.0](LICENSES/CC-BY-NC-SA-4.0.txt). Credit the creators, identify
+  changes and share adaptations under the same or a compatible license.
+
+Contributions are welcome under the license for the files you contribute to.
+See [LICENSE](LICENSE) for attribution, third-party materials and commercial permissions.
+
 ## Run it
 
 GLB and JSON files can't load from `file://`, so serve the project folder over HTTP. The project's own server also lets the editor save:

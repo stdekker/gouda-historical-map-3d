@@ -23,7 +23,8 @@ def publish_target():
 
 
 def build(out):
-    files = ['src/style.css', 'public/textures/map.jpg',
+    files = ['LICENSE', 'LICENSES/PolyForm-Noncommercial-1.0.0.txt', 'LICENSES/CC-BY-NC-SA-4.0.txt',
+             'src/style.css', 'public/textures/map.jpg',
              'public/data/layout.json', 'public/data/scene.json', 'public/data/terrain.json']
     for pattern in ('src/scene/*.js', 'public/assets/*.glb'):
         matches = sorted(ROOT.glob(pattern))
