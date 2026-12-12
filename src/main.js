@@ -80,18 +80,6 @@ async function loadTerrain() {
   return res.ok ? res.json() : null;
 }
 
-const RELIEF_KEY = 'gouda-relief';
-const reliefInput = document.querySelector('[data-relief]');
-const reliefOut = document.querySelector('[data-relief-value]');
-function storedRelief() {
-  try {
-    const v = Number(localStorage.getItem(RELIEF_KEY));
-    return localStorage.getItem(RELIEF_KEY) !== null && v >= 0 && v <= 5 ? v : 1;
-  } catch {
-    return 1;
-  }
-}
-
 let sceneSource = 'scene.json';
 async function loadSceneFile() {
   const res = await fetch('public/data/scene.json', { cache: 'no-store' });
@@ -101,25 +89,38 @@ async function loadSceneFile() {
 }
 
 async function load() {
-  const [layout, mapTex, assetList, sceneFile, terrainData] = await Promise.all([
+  const bar = document.querySelector('#loading progress');
+  const message = document.querySelector('#loading p');
+  const models = [...HOUSE_VARIANTS, ...LANDMARK_ASSETS, 'tree', ...TREE_VARIANTS, 'wall_segment', 'bridge'];
+  const files = [
     fetch('public/data/layout.json', { cache: 'no-store' }).then((r) => r.json()),
     new THREE.TextureLoader().loadAsync('public/textures/map.jpg'),
-    Promise.all([...HOUSE_VARIANTS, ...LANDMARK_ASSETS, 'tree', ...TREE_VARIANTS, 'wall_segment', 'bridge'].map(loadGLB)),
     loadSceneFile().catch(() => null),
     loadTerrain().catch(() => null),
-  ]);
+    ...models.map(loadGLB),
+  ];
+  bar.max = files.length + 1; // Reserve the final step for the first rendered frame.
+  bar.value = 0;
+  message.textContent = 'Loading city…';
+  const [layout, mapTex, sceneFile, terrainData, ...assetList] = await Promise.all(
+    files.map(async file => {
+      const result = await file;
+      bar.value++;
+      return result;
+    })
+  );
+  message.textContent = 'Building the city…';
+  // Give the browser a paint before synchronous geometry and shader work.
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const assets = Object.fromEntries(assetList);
-  const relief = storedRelief();
-  const world = createWorld({ layers, assets, layout, mapTex, renderer, terrainData, relief });
-  reliefInput.value = relief;
-  reliefOut.textContent = `×${relief}`;
-  reliefInput.disabled = !terrainData;
-  reliefInput.addEventListener('input', () => { reliefOut.textContent = `×${reliefInput.value}`; });
-  reliefInput.addEventListener('change', () => {
-    const r = Number(reliefInput.value);
-    try { localStorage.setItem(RELIEF_KEY, String(r)); } catch { /* private mode */ }
-    world.setRelief(r);
-  });
+  const world = createWorld({ layers, assets, layout, mapTex, renderer, terrainData });
+  const transparency = document.querySelector('[data-map-transparency]');
+  const updateMap = () => {
+    document.querySelector('[data-map-value]').value = `${transparency.value}%`;
+    world.setMapOpacity(1 - transparency.valueAsNumber / 100);
+  };
+  transparency.addEventListener('input', updateMap);
+  updateMap();
   world.assets = assets;
   world.layout = layout;
   world.source = sceneFile ? sceneSource : 'map analysis (no scene.json yet)';
@@ -244,6 +245,7 @@ function applyDeepLink(world) {
 /** Show or hide a layer as its checkbox says. */
 function applyLayer(input) {
   const layer = layers[input.dataset.layer];
+  if (input.dataset.layer === 'map') document.querySelector('[data-map-transparency]').disabled = !input.checked;
   if (layer.userData.toggle) layer.userData.toggle(input.checked);
   else layer.visible = input.checked;
   if (input.dataset.layer === 'labels') labelRenderer.domElement.style.display = input.checked ? '' : 'none';
@@ -266,7 +268,7 @@ const app = { THREE, scene, camera, renderer, controls, layers, labelRenderer, C
 window.gouda = app;     // handy from the browser console (and for automated checks)
 // dev-end
 
-load().then((world) => {
+await load().then((world) => {
   app.world = world; // dev-only
   const updateRealism = bindRealism(renderer, world);
   const updateBirds = createBirds(layers.birds, world);
@@ -290,7 +292,7 @@ load().then((world) => {
   if (new URLSearchParams(location.search).has('edit')) startEditor();
   // dev-end
 
-  renderer.setAnimationLoop(() => {
+  function renderFrame() {
     const dt = clock.getDelta();
     debug.update(dt); // dev-only
     editor?.update(dt); // dev-only
@@ -310,8 +312,9 @@ load().then((world) => {
     renderer.info.reset();
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
-  });
-}).catch((err) => {
-  statusEl.textContent = `Failed to load: ${err.message}`;
-  console.error(err);
+  }
+  renderFrame();
+  const bar = document.querySelector('#loading progress');
+  bar.value = bar.max;
+  renderer.setAnimationLoop(renderFrame);
 });

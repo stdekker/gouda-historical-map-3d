@@ -235,7 +235,9 @@ The land top is one grid over the whole frame, lifted onto the terrain and cut t
 2. **Modern map onto Blaeu.** A thin-plate spline through 8 control points (`POINTS`: the moat corners, the Haven junction and mouth) warps the modern map onto Blaeu's. Blaeu's city is distorted, so this is approximate, roughly 10–30 m. Add or move points and re-run to improve it; the *Terrain heights* debug ground shows the result over the map.
 3. **Grid.** Heights are sampled on a 5 m grid over the map frame and blurred (8 m) so the classes become slopes. Outside the city they ease down to the lowest class over 30 m.
 
-The model shows −0.7 m NAP (the lowest class) at the quay height, 2 m above the water. Everything higher is added on top, so the quays never sink below the water. At real scale (**Terrain relief** ×1) the city rises up to 3.2 m, highest along the Haven and the IJssel dike and lowest in the north-west. The slider exaggerates the relief up to ×5 or flattens it (0); the setting is remembered in the browser and is not part of `scene.json`. Without `terrain.json` the land is flat.
+The model shows −0.7 m NAP (the lowest class) at the quay height, 2 m above the water. The city rises up to 3.2 m above that level, highest along the Haven and the IJssel dike. Without `terrain.json` the land is flat.
+
+**Historic map** starts visible at 50% transparency. Use **Map transparency** to fade the map from fully visible (0%) to hidden (100%) while keeping the terrain intact.
 
 ```bash
 blender/run.sh blender/terrain.py

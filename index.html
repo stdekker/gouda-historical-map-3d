@@ -16,6 +16,12 @@
   </script>
 </head>
 <body>
+  <dialog id="loading" aria-labelledby="loading-title">
+    <strong id="loading-title">Gouda <span>ca. 1650</span></strong>
+    <p role="status">Starting viewer…</p>
+    <progress aria-label="Loading Gouda"></progress>
+    <button type="button" hidden>Try again</button>
+  </dialog>
   <canvas id="scene"></canvas>
   <details class="panel" open>
     <summary aria-label="Gouda ca. 1650 options">
@@ -25,13 +31,12 @@
     <p class="source">After Joan Blaeu's town plan. Placeholder geometry.</p>
     <fieldset>
       <legend>Layers</legend>
-      <label><input type="checkbox" data-layer="map"> Historic map</label>
+      <label><input type="checkbox" data-layer="map" checked> Historic map</label>
       <label><input type="checkbox" data-layer="terrain" checked> Terrain</label>
       <label><input type="checkbox" data-layer="water" checked> Water</label>
       <label><input type="checkbox" data-layer="houses" checked> Houses</label>
       <label><input type="checkbox" data-layer="landmarks" checked> Landmarks</label>
       <label><input type="checkbox" data-layer="walls" checked> City wall</label>
-      <label><input type="checkbox" data-layer="roads" checked> Roads</label>
       <label><input type="checkbox" data-layer="bridges" checked> Bridges</label>
       <label><input type="checkbox" data-layer="gardens" checked> Gardens</label>
       <label><input type="checkbox" data-layer="trees" checked> Trees</label>
@@ -44,11 +49,11 @@
       <label><input type="checkbox" data-realism disabled> Realism</label>
       <small data-realism-info>Water reflections</small>
     </fieldset>
-    <fieldset class="relief">
-      <legend>Terrain relief</legend>
-      <label title="Ground height from the 2006 elevation map (m NAP); 0 = flat">
-        <input type="range" min="0" max="5" step="0.5" value="1" data-relief>
-        <output data-relief-value>×1</output>
+    <fieldset class="map-transparency">
+      <legend>Map transparency</legend>
+      <label>
+        <input type="range" min="0" max="100" value="50" aria-label="Historic map transparency" data-map-transparency>
+        <output data-map-value>50%</output>
       </label>
     </fieldset>
     <fieldset class="time">
@@ -77,6 +82,22 @@
     <p class="status">Loading…</p>
     </div>
   </details>
-  <script type="module" src="src/main.js"></script>
+  <script type="module">
+    const modal = document.querySelector('#loading');
+    modal.addEventListener('cancel', event => event.preventDefault());
+    modal.showModal();
+    try {
+      await import('./src/main.js');
+      modal.close();
+    } catch (error) {
+      console.error(error);
+      modal.querySelector('p').textContent = 'Could not load the city.';
+      modal.querySelector('progress').hidden = true;
+      const retry = modal.querySelector('button');
+      retry.hidden = false;
+      retry.onclick = () => location.reload();
+      retry.focus();
+    }
+  </script>
 </body>
 </html>

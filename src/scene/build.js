@@ -205,7 +205,23 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   // terrain" hidden the map is still shown, as a sheet over the whole frame
   // (water included) on the same ground grid, so the models stand on it.
   let groundTex = mapTex;
-  const sheetMat = new THREE.MeshStandardMaterial({ map: mapTex, roughness: 1 });
+  const sheetMat = new THREE.MeshStandardMaterial({ map: mapTex, roughness: 1, transparent: true, depthWrite: false });
+  // Blend the map into opaque land without fading the terrain or its canal mask.
+  const mapOpacity = { value: 1 };
+  const landColor = new THREE.Color('#b8a98a');
+  landTop.onBeforeCompile = shader => {
+    shader.uniforms.mapOpacity = mapOpacity;
+    shader.uniforms.landColor = { value: landColor };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float mapOpacity;\nuniform vec3 landColor;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb = mix(landColor, diffuseColor.rgb, mapOpacity);`);
+  };
+  let opacity = 1;
+  world.setMapOpacity = value => {
+    opacity = value;
+    mapOpacity.value = sheetMat.opacity = groundTex === mapTex ? value : 1;
+  };
   let mapSheet = null;
   const syncSheet = () => {
     if (mapSheet) mapSheet.visible = layers.map.userData.on && !layers.terrain.visible;
@@ -213,7 +229,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   layers.map.userData.toggle = (on) => {
     layers.map.userData.on = on;
     landTop.map = on ? groundTex : null;
-    landTop.color.set(on ? '#ffffff' : '#b8a98a');
+    if (on) landTop.color.set('#ffffff');
+    else landTop.color.copy(landColor);
     landTop.needsUpdate = true;
     sheetMat.map = groundTex;
     sheetMat.needsUpdate = true;
@@ -226,6 +243,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   };
   world.setGroundTexture = (tex) => {
     groundTex = tex || mapTex;
+    world.setMapOpacity(opacity);
     layers.map.userData.toggle(layers.map.userData.on);
   };
 
