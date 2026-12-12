@@ -1,4 +1,5 @@
 .work/
+/source/
 public/data/history/
 public/data/scene.local.json
 __pycache__/

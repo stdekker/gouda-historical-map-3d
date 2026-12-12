@@ -241,7 +241,7 @@ with open(OUT_JSON, 'w') as fh:
 print('wrote', os.path.relpath(OUT_JSON, ROOT))
 
 # ------------------------------------------------------------------ debug texture: legend colours over the map
-base_img = imgutil.downsample(imgutil.load(MAP), 2)
+base_img = imgutil.load(MAP)
 TH, TW = base_img.shape[:2]
 ty, tx = np.mgrid[0:TH, 0:TW]
 wx = x0 + (tx + 0.5) / TW * (x1 - x0)

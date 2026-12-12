@@ -7,8 +7,7 @@ Three.js scene.  Runs inside Blender's bundled Python (needs only numpy):
 Outputs (in <outdir>):
     data/layout.json     houses, trees, wall contour, landmarks, world transform
     textures/map.jpg     map cropped to the engraved frame (ground texture)
-    textures/water.png   water mask (white = water) for the water plane
-    textures/debug.jpg   classification overlay, for checking the analysis
+    textures/classes.png classification overlay for the debug viewer
 
 All positions in layout.json are in world metres: x = east-ish, z = south-ish
 (the map's own orientation, north is roughly up but not exactly).
@@ -30,6 +29,12 @@ random.seed(1650)
 
 F = 8                                    # analysis cell = 8x8 source px (~2.8 m)
 img = imgutil.load(SRC)
+fx0, fy0, fx1, fy1 = FRAME
+os.makedirs(os.path.join(OUT, 'textures'), exist_ok=True)
+imgutil.save(img[fy0:fy1, fx0:fx1], os.path.join(OUT, 'textures', 'map.jpg'),
+             'JPEG', 78, max_w=2048)
+if '--map-only' in args:
+    sys.exit(0)
 d = imgutil.downsample(img, F)
 H2, W2 = d.shape[:2]
 r, g, b = d[..., 0], d[..., 1], d[..., 2]
@@ -51,7 +56,6 @@ def rect_mask(rects):
 
 
 # ---------------------------------------------------------------- classes
-fx0, fy0, fx1, fy1 = FRAME
 inside_frame = np.zeros((H2, W2), bool)
 inside_frame[fy0 // F + 4:fy1 // F - 4, fx0 // F + 4:fx1 // F - 4] = True
 valid = inside_frame & ~rect_mask(EXCLUDE_RECTS)
@@ -321,56 +325,8 @@ for hy in range(gf.shape[0]):
             if not is_water(wx, wz) and fp.try_add(fp.make(wx, wz, 0.0, 2.4 * s_, 2.4 * s_)):
                 trees.append([wx, wz, round(s_, 2)])
 
-# house debug image: canal rows green, infill orange, rejected row slots as dots
-# (red = collision, blue = water, grey = no roofs on the map), at K x resolution
-hd = np.repeat(np.repeat(d * 0.5 + 0.5, K, 0), K, 1)
-hd[water_fine] = [0.55, 0.7, 0.95]
-cpx = F / K                                           # source px per debug pixel
-
-
-def to_dbg(x, z):
-    px, py = world_px(x, z)
-    return px / cpx, py / cpx
-
-
-for rec in houses:
-    x, z, rot, variant, hs, sx, sz, src = rec
-    dep, wid = houselib.footprint(variant, sx, sz)
-    phi = -rot
-    cxp, cyp = to_dbg(x, z)
-    hxp, hzp = dep / 2 / M_PER_PX / cpx, wid / 2 / M_PER_PX / cpx
-    rr = int(math.hypot(hxp, hzp)) + 2
-    y0_, x0_ = int(cyp) - rr, int(cxp) - rr
-    yy, xx = np.mgrid[max(0, y0_):y0_ + 2 * rr, max(0, x0_):x0_ + 2 * rr]
-    lx = (xx + 0.5 - cxp) * math.cos(phi) + (yy + 0.5 - cyp) * math.sin(phi)
-    lz = -(xx + 0.5 - cxp) * math.sin(phi) + (yy + 0.5 - cyp) * math.cos(phi)
-    m = (np.abs(lx) <= hxp) & (np.abs(lz) <= hzp)
-    col = np.array([0.1, 0.65, 0.2]) if src >= 0 else np.array([0.95, 0.55, 0.1])
-    hd[yy[m], xx[m]] = col
-    gx_, gy_ = int(cxp + math.cos(phi) * hxp * 0.8), int(cyp + math.sin(phi) * hxp * 0.8)
-    hd[gy_ - 1:gy_ + 1, gx_ - 1:gx_ + 1] = [0, 0, 0]      # gable (window) end
-for x, z, why in placer.reject_pts:
-    cxp, cyp = to_dbg(x, z)
-    hd[int(cyp) - 1:int(cyp) + 2, int(cxp) - 1:int(cxp) + 2] = {'collision': [1, 0, 0], 'water': [0, 0, 1], 'empty': [0.4, 0.4, 0.4], 'frame': [0, 0, 0]}[why]
-for (bx_, by_, ang, half, gap) in bridge_cells:              # bridges: magenta bar across the canal
-    for t in np.linspace(-half - 3, half + 3, 60):
-        for w_ in np.linspace(-gap / 2, gap / 2, 5):
-            x_ = (bx_ - math.sin(ang) * t + math.cos(ang) * w_) * K
-            y_ = (by_ + math.cos(ang) * t + math.sin(ang) * w_) * K
-            if 0 <= int(y_) < hd.shape[0] and 0 <= int(x_) < hd.shape[1]:
-                hd[int(y_), int(x_)] = [1, 0, 1]
-imgutil.save(hd[180 * K:560 * K, 330 * K:700 * K], os.path.join(OUT, 'textures', 'houses_debug.png'))
-
 # ---------------------------------------------------------------- outputs
 os.makedirs(os.path.join(OUT, 'data'), exist_ok=True)
-os.makedirs(os.path.join(OUT, 'textures'), exist_ok=True)
-
-crop = img[fy0:fy1, fx0:fx1]
-imgutil.save(crop, os.path.join(OUT, 'textures', 'map.jpg'), 'JPEG', 85, max_w=4096)
-
-wm = water[fy0 // F:fy1 // F, fx0 // F:fx1 // F].astype(np.float32)
-wm = box(wm, 1)  # soften the edge a little
-imgutil.save(np.repeat(wm[..., None], 3, -1), os.path.join(OUT, 'textures', 'water.png'))
 
 # Raised land: frame-local water mask -> boundary loops -> extruded mesh.
 cx0, cy0 = fx0 // F, fy0 // F
@@ -381,12 +337,6 @@ nfaces = landmesh.build_land(loops, (0, 0, wf.shape[1], wf.shape[0]),
                          LAND_HEIGHT, os.path.join(OUT, 'data', 'land.glb'))
 print('land loops=%d faces=%d' % (len(loops), nfaces))
 
-dbg = d.copy() * 0.55 + 0.45
-dbg[roof] = [0.85, 0.15, 0.1]
-dbg[green] = [0.2, 0.6, 0.2]
-dbg[water] = [0.15, 0.35, 0.9]
-dbg[city & ~roof & ~water & ~green] *= np.array([1.0, 0.95, 0.75])
-
 # Classification texture for the scene's debug mode (cropped to the frame):
 # roof red, garden green, traced water pale blue, final (straightened) water blue.
 cls = d * 0.45 + 0.5
@@ -396,25 +346,6 @@ cls[roof] = [0.85, 0.15, 0.1]
 cls[green] = [0.2, 0.6, 0.2]
 cls[city & ~roof & ~water & ~green] *= np.array([1.0, 0.95, 0.75])
 imgutil.save(cls[fy0 // F:fy1 // F, fx0 // F:fx1 // F], os.path.join(OUT, 'textures', 'classes.png'))
-for (x, y) in contour:
-    dbg[max(0, y - 1):y + 2, max(0, x - 1):x + 2] = [0, 0, 0]
-for lm in LANDMARKS:
-    x, y = lm['px'][0] // F, lm['px'][1] // F
-    dbg[y - 3:y + 4, x - 3:x + 4] = [1, 0, 1]
-imgutil.save(dbg, os.path.join(OUT, 'textures', 'debug.jpg'), 'JPEG')
-
-# canal debug: traced water (pale), river (mid), straightened result (dark edge)
-cd = np.repeat(np.repeat(d * 0.5 + 0.5, K, 0), K, 1)
-raw_f = np.repeat(np.repeat(water_raw, K, 0), K, 1)
-cd[raw_f] = [0.7, 0.8, 1.0]
-cd[np.repeat(np.repeat(river, K, 0), K, 1)] = [0.5, 0.6, 0.9]
-edge = water_fine & ~(np.roll(water_fine, 1, 0) & np.roll(water_fine, -1, 0) & np.roll(water_fine, 1, 1) & np.roll(water_fine, -1, 1))
-cd[edge] = [0.0, 0.1, 0.5]
-for a, b, h in canal_segs:
-    for t in np.linspace(0, 1, 40):
-        x, y = ((a + (b - a) * t) * K).astype(int)
-        cd[y, x] = [1, 0, 0]
-imgutil.save(cd[100 * K:600 * K, 230 * K:760 * K], os.path.join(OUT, 'textures', 'canals_debug.png'))
 
 # ---------------------------------------------------- editor seed data
 # Natural water (rivers) as polygons and the canal runs chained into
