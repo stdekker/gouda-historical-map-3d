@@ -247,7 +247,11 @@ Every house also keeps 2.5 m clear of all water.
 
 Houses, trees and the wall are drawn as `InstancedMesh`. Wall and roof colours vary per instance, so the `wall` and `roof` material names matter, as do `foliage` and `foliage_dark` on the lindens.
 
-Houses and trees are grouped into 64 m cells for visibility checks. Each cell covers its models' full bounds and possible shadows. The debug panel shows how many instances remain for the view and shadows. Near the horizon all casters are retained. The renderer reuses one batch per model part across cells. Future detail models can use the same placement indices and separate cached geometry. Currently each model has one level of detail.
+Houses and trees are grouped into 64 m cells for visibility checks. Each cell covers its models' full bounds and possible shadows. The debug panel shows how many instances remain for the view and shadows. Near the horizon all casters are retained. The renderer reuses one batch per model part across cells.
+
+**Distant lindens.** At startup the viewer renders 56 views of each used linden variant to a texture atlas. Beyond 480 m from the nearest point of a cell, each linden uses a two-triangle cutout instead of 372 triangles. The full model returns at 400 m. The main view, canal reflections and sun shadows each select their own angle. The cutouts approximate lighting and depth, so outlines can shift slightly when the angle changes. Fruit trees, buildings and landmarks keep their original geometry.
+
+Compare `?debug` with `?debug&impostors=0` at the same camera position. The tree total includes the cutouts shown as “cards”.
 
 ## Iterating
 

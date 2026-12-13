@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { instanceCells, selectInstances } from './visibility.js';
+import { instanceCells, selectInstances, splitTrees } from './visibility.js';
 
 const TINTED = new Set(['wall', 'roof']);
 // Sunlit olive, shaded leaves and warm bark sampled from colors_trees_water_sky.jpg.
@@ -55,7 +55,7 @@ export function createInstancer(assets) {
 
 // Keep full-model bounds for Three's camera, shadow and picking tests.
 // Compact the same source indices into every part, including colours and debug IDs.
-export function trackInstances(group, matrices, records) {
+export function trackInstances(group, matrices, records, cards) {
   const box = new THREE.Box3();
   for (const mesh of group.children) {
     if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
@@ -64,6 +64,7 @@ export function trackInstances(group, matrices, records) {
   const tmp = new THREE.Box3();
   const cells = instanceCells(matrices, (m) => tmp.copy(box).applyMatrix4(m));
   const indices = [];
+  const far = [];
   const active = records?.slice();
   const parts = group.children.map((mesh) => {
     if (records) mesh.userData.houses = active;
@@ -71,8 +72,20 @@ export function trackInstances(group, matrices, records) {
     mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
     return { mesh, colors: mesh.instanceColor?.clone() };
   });
-  return (planes, light, floor, pad, reflect) => {
-    if (!selectInstances(cells, indices, planes, light, floor, pad, reflect)) return false;
+  if (cards) group.add(cards.mesh);
+  return (planes, light, floor, pad, reflect, cameraPosition) => {
+    const changed = selectInstances(cells, indices, planes, light, floor, pad, reflect);
+    if (cards) {
+      if (!splitTrees(cells, cameraPosition, indices, far, changed)) return false;
+      const { mesh, greens } = cards;
+      mesh.count = far.length;
+      far.forEach((source, i) => {
+        mesh.setMatrixAt(i, matrices[source]);
+        mesh.setColorAt(i, greens[source]);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    } else if (!changed) return false;
     if (records) {
       active.length = indices.length;
       indices.forEach((source, i) => { active[i] = records[source]; });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { instanceCells, selectInstances, inView } from '../src/scene/visibility.js';
+import { splitTrees, instanceCells, selectInstances, inView } from '../src/scene/visibility.js';
 
 const sun = { x: 0, y: 1, z: 0 };
 const rightOf = (x) => [{ normal: { x: 1, y: 0, z: 0 }, constant: -x }];
@@ -36,4 +36,30 @@ test('retain offscreen casters, filtered edges and horizon shadows', () => {
   assert.equal(visible({ x: 1, y: 1, z: 0 }), false);
   assert.equal(visible({ x: -0.9, y: 1, z: 0 }, 1), true);
   assert.equal(visible({ x: 1, y: 0, z: 0 }), true);
+});
+
+test('linden cells switch once per threshold and never duplicate a tree', () => {
+  const cells = [0, 600].map((x, i) => ({ ...bounds(x), indices: [i, i + 2] }));
+  const near = [], far = [];
+  const move = (x, y, planes = []) => {
+    const changed = selectInstances(cells, near, planes, sun, 0, 0);
+    return splitTrees(cells, { x, y, z: 0 }, near, far, changed);
+  };
+  assert.equal(move(0, 0), true);
+  assert.deepEqual(near, [0, 2]);
+  assert.deepEqual(far, [1, 3]);
+  assert.equal(move(0, 490), false); // crown is 10 m above ground
+  assert.equal(move(0, 491), true);
+  assert.deepEqual(near, []);
+  assert.deepEqual(far, [0, 2, 1, 3]);
+  assert.equal(move(0, 411), false);
+  assert.equal(move(0, 410), true);
+  assert.deepEqual(near, [0, 2]);
+  assert.equal(move(600, 0, rightOf(10)), true);
+  assert.deepEqual(near, [1, 3]);
+  assert.deepEqual(far, []);
+  move(0, 0, rightOf(900));
+  assert.deepEqual([near, far], [[], []]);
+  move(0, 0);
+  assert.deepEqual([near, far], [[0, 2], [1, 3]]);
 });

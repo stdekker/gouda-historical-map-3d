@@ -11,6 +11,7 @@ import polygonClipping from 'polygon-clipping';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { polylineCapsules, segmentsOf, rng, footprint, pointInPolygon } from './geometry.js';
 import { placeAll, placeTrees, towerAngle, wallOverlap } from './placement.js';
+import { createTreeCards } from './impostors.js';
 import { createInstancer, trackInstances } from './instances.js';
 import { FLOATING, TREE_VARIANTS } from './model.js';
 import { createTerrain, lowest, rectPoints } from './terrain.js';
@@ -304,6 +305,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
 
   // ---------------------------------------------------------------- instancing
   const instanced = createInstancer(assets);
+  const treeCards = new URLSearchParams(location.search).get('impostors') === '0'
+    ? null : createTreeCards(renderer);
   const tmp = new THREE.Object3D();
   const matrix = (x, y, z, rotY, sx = 1, sy = 1, sz = 1) => {
     tmp.position.set(x, y, z);
@@ -758,7 +761,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   }
 
   // ---------------------------------------------------------------- walls, houses, trees
-  const houseBatches = [], treeBatches = [];
+  const houseBatches = [], treeBatches = [], cardMeshes = [];
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), light = new THREE.Vector3();
   world.visibleCounts = { houses: 0, trees: 0 };
   world.updateVisibility = (camera, sun, reflect = false) => {
@@ -771,11 +774,13 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     const floor = Math.min(QUAY_FOOT, groundMesh.geometry.boundingBox.min.y) - 10;
     let changed = false;
     for (const select of houseBatches) if (select(frustum.planes, light, floor, pad, reflect)) changed = true;
-    for (const select of treeBatches) select(frustum.planes, light, floor, pad, reflect);
+    for (const select of treeBatches) select(frustum.planes, light, floor, pad, reflect, camera.position);
     if (changed && lastHour !== null) setWindowLights(lastHour);
     const count = (sum, group) => sum + (group.children[0]?.count || 0);
     world.visibleCounts.houses = layers.houses.visible ? groups.houses.children.reduce(count, 0) : 0;
-    world.visibleCounts.trees = layers.trees.visible ? groups.trees.children.reduce(count, 0) : 0;
+    world.visibleCounts.cards = layers.trees.visible
+      ? cardMeshes.reduce((sum, mesh) => sum + mesh.count, 0) : 0;
+    world.visibleCounts.trees = layers.trees.visible ? groups.trees.children.reduce(count, world.visibleCounts.cards) : 0;
   };
 
   function buildPlaced() {
@@ -837,9 +842,13 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   function buildTrees(placement) {
     clear(groups.trees);
     treeBatches.length = 0;
-    function addTrees(name, matrices, colorFor) {
+    cardMeshes.length = 0;
+    function addTrees(name, matrices, colorFor, greens) {
+      if (!matrices.length) return;
       const group = instanced(name, matrices, colorFor);
-      treeBatches.push(trackInstances(group, matrices));
+      const cards = greens && treeCards?.(name, group, matrices, greens);
+      if (cards) cardMeshes.push(cards.mesh);
+      treeBatches.push(trackInstances(group, matrices, null, cards));
       groups.trees.add(group);
     }
     const byTree = [[], ...TREE_VARIANTS.map(() => [])];      // fruit trees, then the lindens
@@ -854,7 +863,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
         const k = 0.85 + 0.25 * r();
         return new THREE.Color(k * (0.95 + 0.12 * r()), k, k * (0.9 + 0.12 * r()));
       });
-      addTrees(name, spots.map(treeMatrix), (matName, i) => (FOLIAGE.has(matName) ? greens[i] : null));
+      addTrees(name, spots.map(treeMatrix), (matName, i) => (FOLIAGE.has(matName) ? greens[i] : null), greens);
     });
 
     world.counts = { houses: placement.houses.length, trees: placement.trees.length, towers: placement.towers.length };
