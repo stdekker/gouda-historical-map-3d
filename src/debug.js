@@ -362,7 +362,7 @@ export function createDebug({ THREE, scene, camera, renderer, controls, layers, 
         `${(frames / acc).toFixed(0)} fps   ${info.calls} draw calls   ${(info.triangles / 1000).toFixed(0)}k tris`,
         `${world.counts.houses} houses  ${world.counts.trees} trees  ${world.model.landmarks.length} landmarks  ${world.model.bridges.length} bridges`,
         `${world.model.canals.length} canals (${canals.length} runs)  ${world.model.rows.length} rows  ${world.model.roads.length} roads  ${world.counts.towers} towers`,
-        `view + shadows: ${world.visibleCounts.houses} houses  ${world.visibleCounts.trees} trees  ${renderer.info.memory.geometries} geometries`,
+        `view + shadows: ${world.visibleCounts.houses} houses  ${world.visibleCounts.trees} trees (${world.visibleCounts.cards} cards)  ${renderer.info.memory.geometries} geometries`,
         `last rebuild ${world.lastBuildMs} ms   scene from ${world.source}`,
         `view centre (${tx}, ${ty}) px  distance ${camera.position.distanceTo(t).toFixed(0)} m`,
       ].join('\n');

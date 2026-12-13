@@ -85,3 +85,25 @@ export function facadeShadows(mesh) {
     mesh.castShadow = near > 0;
   };
 }
+
+// Use the closest point of the full cell bounds, including the tree crowns.
+// Separate entry and exit distances prevent flicker when panning near a threshold.
+export function splitTrees(cells, camera, near, far, changed) {
+  for (const cell of cells) {
+    if (!cell.visible) continue;
+    const { min, max } = cell;
+    const x = Math.max(0, min.x - camera.x, camera.x - max.x);
+    const y = Math.max(0, min.y - camera.y, camera.y - max.y);
+    const z = Math.max(0, min.z - camera.z, camera.z - max.z);
+    const distance = cell.card ? 400 : 480;
+    const card = x * x + y * y + z * z > distance * distance;
+    if (card !== cell.card) changed = true;
+    cell.card = card;
+  }
+  if (!changed) return false;
+  near.length = far.length = 0;
+  for (const cell of cells) {
+    if (cell.visible) (cell.card ? far : near).push(...cell.indices);
+  }
+  return true;
+}
