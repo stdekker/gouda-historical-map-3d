@@ -238,7 +238,7 @@ Every house also keeps 2.5 m clear of all water.
 
 **Assets.** These are deliberately simple, in metres, with the origin at the base centre and the long axis on +X:
 - `house_a` (cobbler's shop), `house_b` (brick dwelling with a stepped gable), `house_c` (weaver's cottage): 100–330 triangles each. Only the `wall` and `roof` materials are tinted per house
-- `church` (St. Janskerk), `townhall` (Stadhuis)
+- `church` (St. Janskerk), `townhall` (Stadhuis), `gasthuis` (Catharina Gasthuis)
 - `gate`, `tower`, `wall_segment`
 - `windmill`: a post mill (standerdmolen) on a brick roundhouse, canvas sails at +X, stairs at -X. The sails hang under a node named `sails`, which the scene spins about its local X (the windshaft, tilted 8°)
 - `ship`, `boat`

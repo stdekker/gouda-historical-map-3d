@@ -12,7 +12,7 @@ import { bindRealism } from './scene/realism.js';
 import { DAY_SECONDS, clockText } from './scene/sun.js';
 
 const ASSETS = 'public/assets/';
-const LANDMARK_ASSETS = ['church', 'townhall', 'gate', 'tower', 'windmill', 'ship', 'boat'];
+const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat'];
 
 const canvas = document.getElementById('scene');
 const statusEl = document.querySelector('.status');
