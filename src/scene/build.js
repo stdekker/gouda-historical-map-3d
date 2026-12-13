@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import polygonClipping from 'polygon-clipping';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { polylineCapsules, segmentsOf, rng, footprint, pointInPolygon } from './geometry.js';
-import { placeAll, placeTrees, towerAngle, wallOverlap } from './placement.js';
+import { placeAll, placeTrees, towerAngle, towerYaw, wallOverlap } from './placement.js';
 import { createTreeCards } from './impostors.js';
 import { createInstancer, trackInstances } from './instances.js';
 import { FLOATING, TREE_VARIANTS } from './model.js';
@@ -596,7 +596,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       const y = floating ? 0 : lowest(terrain, rectPoints(lm.pos[0], lm.pos[1], rad(lm.rot), lm.size[0] / 2, lm.size[1] / 2));
       obj.position.set(lm.pos[0], y, lm.pos[1]);
       // post mills face the wind rather than their stored rotation
-      obj.rotation.y = -rad(lm.asset === 'windmill' ? faceWindRot(normWind(world.model.wind).from) : lm.rot);
+      const angle = rad(lm.asset === 'windmill' ? faceWindRot(normWind(world.model.wind).from) : lm.rot);
+      obj.rotation.y = lm.asset === 'tower' ? towerYaw(angle) : -angle;
       obj.userData.landmark = lm;
       obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       groups.landmarks.add(obj);
@@ -804,7 +805,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     }
     groups.walls.add(instanced('wall_segment', wallMatrices));
     groups.walls.add(instanced('tower', placement.towers.map(([x, z], i) =>
-      matrix(x, ground(x, z), z, -placement.towerAngles[i], 0.85, 0.85, 0.85))));
+      matrix(x, ground(x, z), z, towerYaw(placement.towerAngles[i]), 0.85, 0.85, 0.85))));
 
     clear(groups.houses);
     houseBatches.length = 0;

@@ -65,7 +65,12 @@ export function dryWallSegments(wall, water) {
   return spans;
 }
 
-// Map angle of the tower's rounded +X face. Open walls face away from city centre.
+// The rounded face of tower.glb points along -Z after its built-in rotation.
+export function towerYaw(angle) {
+  return -angle - Math.PI / 2;
+}
+
+// Outward map angle. Open walls face away from city centre.
 export function towerAngle(walls, [x, z]) {
   let best = Infinity, nx = x, nz = z;
   for (const wall of walls) {

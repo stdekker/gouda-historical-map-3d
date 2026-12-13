@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { create, emptyScene, migrate } from '../src/scene/model.js';
-import { placeAll, towerAngle, towerPoint, wallOverlap } from '../src/scene/placement.js';
+import { placeAll, towerAngle, towerPoint, towerYaw, wallOverlap } from '../src/scene/placement.js';
 import { box } from '../src/scene/geometry.js';
 
 const layout = { ground: { x0: -200, z0: -200, x1: 200, z1: 200 }, houses: [] };
@@ -32,7 +32,9 @@ test('tower fronts face out at edges and corners in either wall order', () => {
   wall.points = [[10, 10], [90, 10], [90, 90], [10, 90]];
   wall.towers = [[50, 10], [90, 90]];
   for (let i = 0; i < 2; i++) {
-    assert.deepEqual(placeAll(scene, layout).towerAngles, [-Math.PI / 2, Math.PI / 4]);
+    const { towerAngles } = placeAll(scene, layout);
+    assert.deepEqual(towerAngles, [-Math.PI / 2, Math.PI / 4]);
+    assert.deepEqual(towerAngles.map(towerYaw), [0, -3 * Math.PI / 4]);
     wall.points.reverse();
   }
   wall.closed = false;
