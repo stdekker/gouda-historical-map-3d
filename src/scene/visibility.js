@@ -37,18 +37,51 @@ export function inView({ min, max }, planes, light, floor, pad, reflect = false)
   return true;
 }
 
-// Preserve placement order and reuse the list when the camera moves within a cell set.
-export function selectInstances(cells, indices, planes, light, floor, pad, reflect) {
+// Keep fine facade shadows if the cell or its projected shadow can reach
+// the camera neighbourhood. Hysteresis avoids repeated repacking on small pans.
+function detailed(cell, camera, light, floor) {
+  if (!camera || light.y <= 0.02) return true;
+  const { min, max } = cell;
+  const reach = Math.max(0, max.y - floor) / light.y;
+  const dx = -light.x * reach, dz = -light.z * reach;
+  const x = Math.max(0, min.x + Math.min(0, dx) - camera.x, camera.x - max.x - Math.max(0, dx));
+  const y = Math.max(0, floor - camera.y, camera.y - max.y);
+  const z = Math.max(0, min.z + Math.min(0, dz) - camera.z, camera.z - max.z - Math.max(0, dz));
+  const radius = cell.detail ? 280 : 240;
+  return x*x + y*y + z*z <= radius*radius;
+}
+
+// Keep source order within each tier. All parts share a single placement list.
+export function selectInstances(cells, indices, planes, light, floor, pad, reflect, camera, distant) {
   let changed = false;
   for (const cell of cells) {
     const visible = inView(cell, planes, light, floor, pad, reflect);
-    if (cell.visible !== visible) changed = true;
+    const detail = visible && detailed(cell, camera, light, floor);
+    if (cell.visible !== visible || cell.detail !== detail) changed = true;
     cell.visible = visible;
+    cell.detail = detail;
   }
   if (changed) {
     indices.length = 0;
-    for (const cell of cells) if (cell.visible) indices.push(...cell.indices);
+    if (distant) distant.length = 0;
+    for (const cell of cells) {
+      if (cell.visible) (cell.detail || !distant ? indices : distant).push(...cell.indices);
+    }
     indices.sort((a, b) => a - b);
+    if (distant) indices.push(...distant.sort((a, b) => a - b));
   }
   return changed;
+}
+
+// Three draws the first count instances. Restore the full batch for picking,
+// reflections and colour passes without swapping or re-uploading GPU buffers.
+export function facadeShadows(mesh) {
+  let full = mesh.count, near = mesh.count;
+  mesh.onBeforeShadow = () => { mesh.count = near; };
+  mesh.onAfterShadow = () => { mesh.count = full; };
+  return (count, distant) => {
+    full = count;
+    near = count - distant;
+    mesh.castShadow = near > 0;
+  };
 }

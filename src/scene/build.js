@@ -770,7 +770,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     // Include the canal bed and foundations below the terrain.
     const floor = Math.min(QUAY_FOOT, groundMesh.geometry.boundingBox.min.y) - 10;
     let changed = false;
-    for (const select of houseBatches) if (select(frustum.planes, light, floor, pad, reflect)) changed = true;
+    for (const select of houseBatches) if (select(frustum.planes, light, floor, pad, reflect, camera.position)) changed = true;
     for (const select of treeBatches) select(frustum.planes, light, floor, pad, reflect);
     if (changed && lastHour !== null) setWindowLights(lastHour);
     const count = (sum, group) => sum + (group.children[0]?.count || 0);

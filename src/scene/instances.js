@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { instanceCells, selectInstances } from './visibility.js';
+import { facadeShadows, instanceCells, selectInstances } from './visibility.js';
 
 const TINTED = new Set(['wall', 'roof']);
 // Sunlit olive, shaded leaves and warm bark sampled from colors_trees_water_sky.jpg.
@@ -53,6 +53,9 @@ export function createInstancer(assets) {
   return instanced;
 }
 
+// Only omit known facade details. New materials cast full shadows by default.
+const FACADE = new Set(['trim', 'iron', 'window', 'shutter_green', 'shutter_red', 'door_green', 'batten', 'oak']);
+
 // Keep full-model bounds for Three's camera, shadow and picking tests.
 // Compact the same source indices into every part, including colours and debug IDs.
 export function trackInstances(group, matrices, records) {
@@ -64,21 +67,24 @@ export function trackInstances(group, matrices, records) {
   const tmp = new THREE.Box3();
   const cells = instanceCells(matrices, (m) => tmp.copy(box).applyMatrix4(m));
   const indices = [];
+  const distant = records ? [] : null;
   const active = records?.slice();
   const parts = group.children.map((mesh) => {
     if (records) mesh.userData.houses = active;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
-    return { mesh, colors: mesh.instanceColor?.clone() };
+    const shadows = records && FACADE.has(mesh.material.name) ? facadeShadows(mesh) : null;
+    return { mesh, shadows, colors: mesh.instanceColor?.clone() };
   });
-  return (planes, light, floor, pad, reflect) => {
-    if (!selectInstances(cells, indices, planes, light, floor, pad, reflect)) return false;
+  return (planes, light, floor, pad, reflect, camera) => {
+    if (!selectInstances(cells, indices, planes, light, floor, pad, reflect, camera, distant)) return false;
     if (records) {
       active.length = indices.length;
       indices.forEach((source, i) => { active[i] = records[source]; });
     }
-    for (const { mesh, colors } of parts) {
+    for (const { mesh, colors, shadows } of parts) {
       mesh.count = indices.length;
+      shadows?.(mesh.count, distant.length);
       indices.forEach((source, i) => {
         mesh.setMatrixAt(i, matrices[source]);
         if (colors) mesh.instanceColor.copyAt(i, colors, source);

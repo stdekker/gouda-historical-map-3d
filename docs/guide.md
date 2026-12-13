@@ -247,7 +247,7 @@ Every house also keeps 2.5 m clear of all water.
 
 Houses, trees and the wall are drawn as `InstancedMesh`. Wall and roof colours vary per instance, so the `wall` and `roof` material names matter, as do `foliage` and `foliage_dark` on the lindens.
 
-Houses and trees are grouped into 64 m cells for visibility checks. Each cell covers its models' full bounds and possible shadows. The debug panel shows how many instances remain for the view and shadows. Near the horizon all casters are retained. The renderer reuses one batch per model part across cells. Future detail models can use the same placement indices and separate cached geometry. Currently each model has one level of detail.
+Houses and trees are grouped into 64 m cells for visibility checks. Each cell covers its models' full bounds and possible shadows. The debug panel shows how many instances remain for the view and shadows. Near the horizon all casters are retained. The renderer reuses one batch per model part across cells. House cells within 240 m of the camera keep full shadows, including cells whose projected shadows reach that area. They switch to simpler shadows beyond 280 m. Distant houses skip fine façade parts in the shadow pass only. Walls and roofs still cast shadows. Near the horizon all details cast shadows.
 
 ## Iterating
 

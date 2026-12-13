@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { instanceCells, selectInstances, inView } from '../src/scene/visibility.js';
+import { facadeShadows, instanceCells, selectInstances, inView } from '../src/scene/visibility.js';
 
 const sun = { x: 0, y: 1, z: 0 };
 const rightOf = (x) => [{ normal: { x: 1, y: 0, z: 0 }, constant: -x }];
@@ -36,4 +36,44 @@ test('retain offscreen casters, filtered edges and horizon shadows', () => {
   assert.equal(visible({ x: 1, y: 1, z: 0 }), false);
   assert.equal(visible({ x: -0.9, y: 1, z: 0 }, 1), true);
   assert.equal(visible({ x: 1, y: 0, z: 0 }), true);
+});
+
+test('house shadow tiers react to movement without losing visible instances', () => {
+  const cells = [450, 10, 350, 80].map((x, i) => ({ ...bounds(x), indices: [i] }));
+  const ids = [], far = [];
+  const move = (x, y = 0, light = sun) =>
+    selectInstances(cells, ids, [], light, 0, 0, false, { x, y, z: 0 }, far);
+  assert.equal(move(0), true);
+  assert.deepEqual(ids, [1, 3, 0, 2]);
+  assert.deepEqual(far, [0, 2]);
+  assert.equal(move(0, 255), false);
+  assert.equal(move(0, 300), true);
+  assert.deepEqual(far, [0, 1, 2, 3]);
+  assert.equal(move(0, 255), false);
+  move(450);
+  assert.deepEqual(ids, [0, 2, 1, 3]);
+  move(0, 0, { x: 1, y: 0.04, z: 0 });
+  assert.deepEqual(far, []); // long shadows reach the camera
+  move(0, 500, { x: 1, y: 0, z: 0 });
+  assert.deepEqual(far, []);
+});
+
+test('facade shadows restrict only the depth draw and recover after zooming in', () => {
+  const mesh = { count: 4, castShadow: true };
+  const update = facadeShadows(mesh);
+  update(4, 2);
+  mesh.onBeforeShadow();
+  assert.equal(mesh.count, 2);
+  mesh.onAfterShadow();
+  assert.equal(mesh.count, 4);
+  update(4, 4);
+  assert.equal(mesh.castShadow, false);
+  assert.equal(mesh.count, 4);
+  mesh.count = 3;
+  update(3, 0);
+  assert.equal(mesh.castShadow, true);
+  mesh.onBeforeShadow();
+  assert.equal(mesh.count, 3);
+  mesh.onAfterShadow();
+  assert.equal(mesh.count, 3);
 });
