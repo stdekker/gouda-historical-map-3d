@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { realismEnabled } from '../src/scene/graphics.js';
+import { realismEnabled, skyQuality } from '../src/scene/graphics.js';
+
+test('lighter cloud sampling on mobile and software renderers', () => {
+  assert.equal(skyQuality('NVIDIA').steps, 16);
+  assert.equal(skyQuality('Adreno').steps, 8);
+  assert.equal(skyQuality(null).shadowSize, 4096);
+  assert.deepEqual(skyQuality('ANGLE SwiftShader'), { steps: 8, shadowSize: 1024 });
+});
 
 test('default to reflections only on an identified hardware renderer', () => {
   for (const adapter of ['ANGLE (Intel, Iris Xe Graphics)', 'Apple M2', 'AMD Radeon', 'NVIDIA GeForce']) {

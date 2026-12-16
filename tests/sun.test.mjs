@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sunAt, daylight, windowLight, hearth, clockText, shadowExtent, SUNRISE, SUNSET } from '../src/scene/sun.js';
+import { skyAt, sunAt, daylight, windowLight, hearth, clockText, shadowExtent, SUNRISE, SUNSET } from '../src/scene/sun.js';
+
+test('full moon and stars follow the solar clock across midnight', () => {
+  const midnight = skyAt(0);
+  assert.ok(midnight.moon[1] > 0 && midnight.moon[2] > 0);
+  assert.ok(skyAt(SUNSET).moon[0] > 0 && skyAt(SUNRISE).moon[0] < 0);
+  assert.equal(midnight.stars, 1);
+  assert.equal(skyAt(12).stars, 0);
+  assert.ok(skyAt(20).stars > 0 && skyAt(20).stars < 1);
+  assert.ok(skyAt(SUNSET).twilight > .9);
+  assert.ok(Math.abs(skyAt(24).rotation - midnight.rotation - 2*Math.PI) < 1e-10);
+});
 
 test('shadows focus on streets and expand for shallow, wide and overview views', () => {
   assert.equal(shadowExtent(30, 0.1, 16 / 9), 96);

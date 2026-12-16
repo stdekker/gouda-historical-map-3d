@@ -35,6 +35,17 @@ export function daylight(elevation) {
   return smooth(-6, 10, elevation);
 }
 
+// A representative full moon rises opposite the setting sun.
+export function skyAt(hour) {
+  const { dir, elevation } = sunAt(hour);
+  return {
+    dir, elevation, moon: dir.map(n => -n),
+    stars: smooth(4, 14, -elevation),
+    rotation: hour * Math.PI / 12,
+    twilight: Math.exp(-(((elevation - 1) / 5) ** 2)),
+  };
+}
+
 /** Night time as a continuous number: evening hours stay, after midnight +24. */
 const night = (hour) => (hour < 12 ? hour + 24 : hour);
 

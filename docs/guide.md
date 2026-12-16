@@ -27,6 +27,8 @@ Publishing leaves unrelated server files alone.
 
 **Layers → Street paving** shows cobbles on drawn roads and along the street side of house rows. The 3.5 m strips along rows are inferred and have no effect on placement. The viewer generates repeating colour and normal maps for cobbles, brickwork and clay roof tiles at startup.
 
+**Graphics → Sky view** looks towards the sun or moon from above the rooftops. Drag to look around. Press Escape or uncheck Sky view to return to the map. On phones, reopen the Gouda panel to reach the checkbox. Try `?sky&time=5.25` for sunrise or `?sky&time=0` for midnight. Clouds and their shadows follow the wind even while the clock is paused.
+
 **Graphics → Realism** adds live water reflections with wind-driven ripples. It starts on when the browser reports a hardware renderer with floating-point render targets. Software rendering and hidden adapter details default to off. The switch remembers your choice in this browser. Turn it off to skip the extra rendering pass. The Water layer controls the whole surface separately.
 
 ## Editor
@@ -68,11 +70,11 @@ Editing:
 - **Delete** removes the hovered vertex, or else the selected item. To rotate a landmark or bridge, drag the tip of its pointer line (the line from its centre showing its front), or press `[` and `]` to turn it 5° at a time. Shift snaps the drag to 15° steps, and makes the keys turn 15°.
 - **Ctrl+Z / Ctrl+Y** undo and redo, up to 100 steps.
 - The properties panel edits widths, the wall height and tower spacing, and the bridge span, width and rotation. For house rows it sets the side (or **Flip side**), setback, alley chance, height range, house types and seed (**Reshuffle** re-rolls the row).
-- **Add house rows on both quays** (on a selected canal) creates the two quay rows the map analysis would make: 5 m quay street, gables to the water.
-
 - Row houses vary in depth, width, paint and gable details. The first and last houses on each straight run get side windows. **Alley chance** controls narrow passages with individual gates. These are reconstruction choices, including the dimensions and inferred corners.
 
   Street references include Vermeer’s [The Little Street](https://www.rijksmuseum.nl/nl/collectie/object/Gezicht-op-huizen-in-Delft-bekend-als-Het-straatje--a7dbf937cbd6f7c30f66f8aca4a0207c) (c. 1658), De Hooch’s [The Courtyard of a House in Delft](https://www.nationalgallery.org.uk/paintings/pieter-de-hooch-the-courtyard-of-a-house-in-delft) (1658) and Berckheyde’s [Amsterdam street corner](https://www.rijksmuseum.nl/nl/collectie/object/Het-Oude-Zijds-Herenlogement-te-Amsterdam--a7b36ab6cea5b5d24461471dfd73e121) (1660–80). Surviving comparisons include Gouda’s [Het Grendeltje](https://www.openmonumentendag.nl/monument/het-grendeltje/) (shop and workshop, altered frontage) and Hoorn’s [Huis Bonck](https://www.hendrickdekeyser.nl/de-huizen/huis-bonck) (1624, merchant’s house).
+- **Add house rows on both quays** (on a selected canal) creates the two quay rows the map analysis would make: 5 m quay street, gables to the water.
+
 Saving:
 - **Ctrl+S** or **Save** writes `public/data/scene.local.json` through `tools/serve.py`. Git ignores this file and the newest 50 backups in `public/data/history/`.
 - The editor server loads your local map when present. A fresh checkout starts from the shared map. To resume from the shared map, move your local file aside and reload.
@@ -114,7 +116,7 @@ Canals and rivers cut through a garden: plots, paths and hedge stop at the water
 - **Chimney smoke:** each house GLB marks its flues with empties named `smoke*`. About a third of chimneys smoke now and then, each on its own cycle of burning and going out (roughly 1.5 to 3.5 minutes), so only some smoke at a time. The puffs are animated in one instanced shader (`src/scene/smoke.js`), so they cost no work on the CPU per frame.
 - **Day and night:** a full day takes 10 minutes (`DAY_SECONDS` in `src/scene/sun.js`).
   - The *Time* controls in the side panel show the clock. Drag the slider to scrub through the day, and use the button to pause. `?time=21.5` in the URL starts at 21:30.
-  - The sun follows a late-spring day at 52°N: it rises about 05:10 and sets about 18:50. At night the same light becomes a dim blue moon. The sky, fog, ambient light and smoke colour follow the time of day.
+  - The sun follows a late-spring day at 52°N. It rises about 05:10 and sets about 18:50. A full moon follows the opposite path. The rotating stars are illustrative. The sky, fog, ambient light and smoke colour follow the time of day.
   - **Window lights:** about 60% of houses light their windows. They come on one by one, from about 40 minutes before sunset until well after it, and each brightens over half an hour. Lamps differ a little in brightness. Most go out around 22:00. A few stay lit later and fade slowly, each at its own time, and all are dark by morning light.
   - **Smoke at night:** most hearths are banked between 22:00 and 22:45 and lit again from first light. Only houses with a late light still burning keep their chimney smoking (`hearth()` in `src/scene/sun.js`). Which house does what is fixed by its position. The glow is added to the house `window` material per instance, so the iron wall anchors have their own `iron` material.
 

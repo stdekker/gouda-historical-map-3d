@@ -535,6 +535,7 @@ html, body {
 
 /* the debug panel sits under the editor panel while editing */
 body.editing .debug-panel { max-height: calc(45vh - 32px); }
+body.editing label:has([data-sky-view]) { display: none; }
 
 @media (max-width: 900px) {
   .editor-bar { left: 16px; right: 146px; width: auto; max-width: none; top: auto; bottom: 16px; }

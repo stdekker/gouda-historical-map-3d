@@ -7,9 +7,10 @@ import { createWorld, HOUSE_VARIANTS } from './scene/build.js';
 import { migrate, seedFromLayout, TREE_VARIANTS } from './scene/model.js';
 import { normWind, compass, beaufort } from './scene/wind.js';
 import { createDayNight } from './scene/daynight.js';
+import { skyQuality } from './scene/graphics.js';
 import { createBirds } from './scene/birds.js';
 import { bindRealism } from './scene/realism.js';
-import { DAY_SECONDS, clockText } from './scene/sun.js';
+import { DAY_SECONDS, clockText, skyAt } from './scene/sun.js';
 
 const ASSETS = 'public/assets/';
 const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat'];
@@ -50,7 +51,10 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
 sun.position.set(-700, 900, 500);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+const gl = renderer.getContext();
+const info = gl.getExtension('WEBGL_debug_renderer_info');
+const quality = skyQuality(info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+sun.shadow.mapSize.setScalar(quality.shadowSize);
 Object.assign(sun.shadow.camera, { near: 100, far: 3000 });
 scene.add(sun, sun.target);
 
@@ -137,12 +141,12 @@ async function load() {
 
 // ------------------------------------------------------------------ time of day
 // A full day takes DAY_SECONDS (10 minutes). ?time=21.5 starts at 21:30.
-const dayNight = createDayNight({ scene, sun, hemi });
+let dayNight;
 const timeInput = document.querySelector('[data-time]');
 const timeOut = document.querySelector('[data-time-value]');
 const timePlay = document.querySelector('[data-time-play]');
-const startHour = Number(new URLSearchParams(location.search).get('time'));
-const time = { hour: Number.isFinite(startHour) && startHour > 0 ? startHour % 24 : 10, running: true, scrubbing: false };
+const startHour = Number(new URLSearchParams(location.search).get('time') || 10);
+const time = { hour: Number.isFinite(startHour) && startHour >= 0 ? startHour % 24 : 10, running: true, scrubbing: false };
 
 function showTime() {
   timeOut.textContent = clockText(time.hour);
@@ -159,7 +163,7 @@ showTime();
 /** Advance the clock by dt seconds and light the scene for it. */
 function tickTime(dt) {
   if (time.running && !time.scrubbing) time.hour = (time.hour + (dt * 24) / DAY_SECONDS) % 24;
-  const sky = dayNight(time.hour, camera, controls.target);
+  const sky = dayNight(time.hour, camera, controls.target, dt);
   showTime();
   return { hour: time.hour, light: sky.light };
 }
@@ -214,7 +218,48 @@ function refreshPlaces(world) {
 
 // ------------------------------------------------------------------ camera moves
 let flight = null;
+const skyView = document.querySelector('[data-sky-view]');
+let savedView, drag;
+function leaveSky() {
+  if (!savedView) return;
+  camera.copy(savedView);
+  labelRenderer.domElement.style.visibility = '';
+  savedView = drag = null;
+  skyView.checked = false;
+  controls.enabled = true;
+}
+skyView.addEventListener('change', () => {
+  if (!skyView.checked) return leaveSky();
+  flight = null;
+  savedView = camera.clone();
+  labelRenderer.domElement.style.visibility = 'hidden';
+  controls.enabled = false;
+  const { dir, moon, elevation } = skyAt(time.hour);
+  if (window.innerWidth <= 600) document.querySelector('.panel').open = false;
+  const [x,y,z] = elevation > -1.5 ? dir : moon;
+  const distance = 320 / Math.hypot(x,z);
+  camera.position.set(controls.target.x-x*distance, 46, controls.target.z-z*distance);
+  camera.rotation.set(Math.max(.17, Math.asin(y)-.53), Math.atan2(-x,-z), 0, 'YXZ');
+  camera.fov = 72;
+  camera.updateProjectionMatrix();
+});
+canvas.addEventListener('pointerdown', e => {
+  if (!savedView || !e.isPrimary) return;
+  canvas.setPointerCapture(e.pointerId);
+  drag = e;
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag || drag.pointerId !== e.pointerId) return;
+  const scale = 1.15 / canvas.clientHeight;
+  camera.rotation.y += (e.clientX-drag.clientX)*scale;
+  camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x+(e.clientY-drag.clientY)*scale,-.48,1.56);
+  drag = e;
+});
+canvas.addEventListener('lostpointercapture', () => { drag = null; });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') leaveSky(); });
+
 function flyTo(x, z, dist, overview = false) {
+  leaveSky();
   const target = new THREE.Vector3(x, 2, z);
   const offset = overview ? new THREE.Vector3(-150, 750, 1100) : new THREE.Vector3(-0.35, 0.75, 0.75).multiplyScalar(dist);
   flight = {
@@ -273,6 +318,10 @@ document.querySelectorAll('[data-layer]').forEach((input) => {
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
+  if (savedView) {
+    savedView.aspect = camera.aspect;
+    savedView.updateProjectionMatrix();
+  }
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   labelRenderer.setSize(window.innerWidth, window.innerHeight);
@@ -288,16 +337,20 @@ window.gouda = app;     // handy from the browser console (and for automated che
 await load().then((world) => {
   app.world = world; // dev-only
   const updateRealism = bindRealism(renderer, world);
+  dayNight = createDayNight({ scene, sun, hemi, world, quality });
   const updateBirds = createBirds(layers.birds, world);
   // Count the reflection pass and main view together in the debug panel.
   renderer.info.autoReset = false;
   document.querySelectorAll('[data-layer]').forEach(applyLayer);   // start as the checkboxes say
   applyDeepLink(world);
+  const query = new URLSearchParams(location.search);
+  if (query.has('sky') && !query.has('edit')) skyView.click();
   // dev-start
   const debug = createDebug({ ...app, world });
   const editButton = document.querySelector('[data-edit]');
   let editor = null;
   async function startEditor() {
+    leaveSky();
     if (!editor) {
       const { createEditor } = await import('./editor/editor.js');
       editor = createEditor({ ...app, world, debug });
@@ -320,7 +373,7 @@ await load().then((world) => {
       controls.target.lerpVectors(flight.fromTarget, flight.toTarget, k);
       if (flight.t >= 1) flight = null;
     }
-    controls.update();
+    if (!savedView) controls.update();
     const sky = tickTime(dt);
     world.update(dt, sky);
     updateBirds(dt, sky.hour, camera, controls.target);
