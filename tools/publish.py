@@ -51,6 +51,14 @@ def build(out, *, local=False):
             target.write_text(json.dumps(data, separators=(',', ':')))
         else:
             shutil.copy2(ROOT / name, target)
+    # The viewer requests the map and scene early, from src/scene/downloads.js.
+    downloads = out / 'src/scene/downloads.js'
+    text = downloads.read_text()
+    for path in ('public/textures/map.jpg', scene_path):
+        if text.count(f"'{path}'") != 1:
+            raise ValueError(f'Expected one request for {path} in {downloads.name}')
+        text = text.replace(f"'{path}'", f"'{versioned_url(out, path)}'")
+    downloads.write_text(text)
 
     html = (ROOT / 'index.html').read_text()
     html = ''.join(line for line in html.splitlines(True)
@@ -67,8 +75,6 @@ def build(out, *, local=False):
     js = ''.join(lines)
     if skip or any(s in js for s in ('./editor/', './debug.js', 'window.gouda', 'startEditor')):
         raise ValueError('Check development markers before publishing')
-    for path in ('public/textures/map.jpg', scene_path):
-        js = js.replace(path, versioned_url(out, path))
     (out / 'src/main.js').write_text(js)
 
     # The host caches JS and CSS as immutable. Resolve nested imports from

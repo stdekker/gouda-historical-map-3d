@@ -11,9 +11,57 @@ import { skyQuality } from './scene/graphics.js';
 import { createBirds } from './scene/birds.js';
 import { bindRealism } from './scene/realism.js';
 import { DAY_SECONDS, clockText } from './scene/sun.js';
+import { ASSETS, take } from './scene/downloads.js';
 
-const ASSETS = 'public/assets/';
 const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat'];
+
+// ------------------------------------------------------------------ downloads
+// index.html started the downloads (scene/downloads.js) while this code was
+// loading. Decode them as they arrive, before and during the WebGL setup below.
+const gltfLoader = new GLTFLoader();
+const loadGLB = (name) => take(name)
+  .then((res) => res.arrayBuffer())
+  .then((data) => gltfLoader.parseAsync(data, ASSETS))
+  .then((g) => [name, g.scene]);
+
+/** The historic map, decoded off the main thread before its upload. */
+async function loadMap() {
+  const res = await take('map');
+  if (!res) throw new Error('Missing public/textures/map.jpg');
+  const image = new Image();
+  image.src = URL.createObjectURL(await res.blob());
+  try {
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+  const texture = new THREE.Texture(image);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Ground heights (blender/terrain.py); without them the land is flat. */
+async function loadTerrain() {
+  const res = await take('terrain');
+  return res ? res.json() : null;
+}
+
+let sceneSource = 'scene.json';
+async function loadSceneFile() {
+  const res = await take('scene');
+  if (!res) return null;
+  if (res.url.endsWith('/scene.local.json')) sceneSource = 'scene.local.json'; // dev-only
+  return res.json();
+}
+
+const MODELS = [...HOUSE_VARIANTS, ...LANDMARK_ASSETS, 'tree', ...TREE_VARIANTS, 'wall_segment', 'bridge'];
+const downloads = [
+  take('layout').then((res) => res.json()),
+  loadMap(),
+  loadSceneFile().catch(() => null),
+  loadTerrain().catch(() => null),
+  ...MODELS.map(loadGLB),
+];
 
 const canvas = document.getElementById('scene');
 const statusEl = document.querySelector('.status');
@@ -74,47 +122,21 @@ const layers = {
 };
 Object.values(layers).forEach((g) => scene.add(g));
 
-// ------------------------------------------------------------------ loading
-const gltfLoader = new GLTFLoader();
-const loadGLB = (name) => gltfLoader.loadAsync(`${ASSETS}${name}.glb`).then((g) => [name, g.scene]);
-
-/** Ground heights (blender/terrain.py); without them the land is flat. */
-async function loadTerrain() {
-  const res = await fetch('public/data/terrain.json', { cache: 'no-store' });
-  return res.ok ? res.json() : null;
-}
-
-let sceneSource = 'scene.json';
-async function loadSceneFile() {
-  const res = await fetch('public/data/scene.json', { cache: 'no-store' });
-  if (!res.ok) return null;
-  if (res.url.endsWith('/scene.local.json')) sceneSource = 'scene.local.json'; // dev-only
-  return res.json();
-}
-
 async function load() {
   const bar = document.querySelector('#loading progress');
   const message = document.querySelector('#loading p');
-  const models = [...HOUSE_VARIANTS, ...LANDMARK_ASSETS, 'tree', ...TREE_VARIANTS, 'wall_segment', 'bridge'];
-  const files = [
-    fetch('public/data/layout.json', { cache: 'no-store' }).then((r) => r.json()),
-    new THREE.TextureLoader().loadAsync('public/textures/map.jpg'),
-    loadSceneFile().catch(() => null),
-    loadTerrain().catch(() => null),
-    ...models.map(loadGLB),
-  ];
-  bar.max = files.length + 1; // Reserve the final step for the first rendered frame.
+  bar.max = downloads.length + 1; // Reserve the final step for the first rendered frame.
   bar.value = 0;
   message.textContent = 'Loading city…';
   const [layout, mapTex, sceneFile, terrainData, ...assetList] = await Promise.all(
-    files.map(async file => {
+    downloads.map(async file => {
       const result = await file;
       bar.value++;
       return result;
     })
   );
   message.textContent = 'Building the city…';
-  // Give the browser a paint before synchronous geometry and shader work.
+  // Give the browser a paint before the synchronous geometry work.
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const assets = Object.fromEntries(assetList);
   const world = createWorld({ layers, assets, layout, mapTex, renderer, terrainData });
@@ -326,7 +348,7 @@ const app = { THREE, scene, camera, renderer, controls, layers, labelRenderer, C
 window.gouda = app;     // handy from the browser console (and for automated checks)
 // dev-end
 
-await load().then((world) => {
+await load().then(async (world) => {
   app.world = world; // dev-only
   const updateRealism = bindRealism(renderer, world);
   dayNight = createDayNight({ scene, sun, hemi, world, quality });
@@ -374,6 +396,12 @@ await load().then((world) => {
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
   }
+  // Compile every shader before the first frame, the reflection pass's too.
+  // Where the browser compiles in parallel this doesn't block the page. It
+  // also sets up the lights first: otherwise the first shadow pass builds its
+  // depth shaders for an unlit scene and the second frame builds them again.
+  document.querySelector('#loading p').textContent = 'Preparing the view…';
+  await Promise.all([renderer.compileAsync(scene, camera), updateRealism.compile(scene, camera)]);
   renderFrame();
   const bar = document.querySelector('#loading progress');
   bar.value = bar.max;

@@ -25,15 +25,15 @@ class ViewerCacheTest(unittest.TestCase):
                     publish.build(out, local=True)
                 local.write_text('{"landmarks":[{"asset":null}],"rows":[2]}')
                 self.assertEqual(publish.build(out), shared)
-                entry = publish.versioned_url(out, 'src/main.js')
+                downloads = publish.versioned_url(out, 'src/scene/downloads.js')
                 self.assertEqual(publish.build(out, local=True), local)
                 self.assertEqual(json.loads((out / 'public/data/scene.json').read_text()),
                                  {'landmarks': [], 'rows': [2]})
                 self.assertFalse((out / 'public/data/scene.local.json').exists())
                 self.assertIn(publish.versioned_url(out, 'public/data/scene.json'),
-                              (out / 'src/main.js').read_text())
-                self.assertNotEqual(entry, publish.versioned_url(out, 'src/main.js'))
-                self.assertIn(publish.versioned_url(out, 'src/main.js'), (out / 'index.html').read_text())
+                              (out / 'src/scene/downloads.js').read_text())
+                self.assertNotEqual(downloads, publish.versioned_url(out, 'src/scene/downloads.js'))
+                self.assertIn(publish.versioned_url(out, 'src/scene/downloads.js'), (out / 'index.html').read_text())
                 self.assertEqual(json.loads(shared.read_text())['rows'], [1])
 
     def test_nested_change_refreshes_import_without_changing_entry_point(self):
@@ -43,7 +43,7 @@ class ViewerCacheTest(unittest.TestCase):
             html = (out / 'index.html').read_text()
             self.assertIn("import('./src/main.js?v=", html)
             self.assertIn('src/style.css?v=', html)
-            self.assertIn('public/textures/map.jpg?v=', (out / 'src/main.js').read_text())
+            self.assertIn('public/textures/map.jpg?v=', (out / 'src/scene/downloads.js').read_text())
 
             def imports():
                 content = (out / 'index.html').read_text()

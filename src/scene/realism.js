@@ -25,10 +25,13 @@ export function bindRealism(renderer, world) {
     apply();
     try { localStorage.setItem(KEY, input.checked ? 'on' : 'off'); } catch { /* private mode */ }
   });
-  return (dt) => {
+  const update = (dt) => {
     effect?.update(dt, world.model.wind);
     return !!effect;
   };
+  /** Compile the reflection pass's shaders (linear output, no tone mapping) ahead of its first frame. */
+  update.compile = (scene, camera) => effect?.compile(renderer, scene, camera);
+  return update;
 }
 
 function reflectiveWater(water) {
@@ -106,6 +109,13 @@ function reflectiveWater(water) {
     }
   };
   return {
+    compile(renderer, scene, camera) {
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      const ready = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(previous);
+      return ready;
+    },
     update(dt, settings) {
       const { from, speed } = normWind(settings);
       wind.fromArray(windVector(from));

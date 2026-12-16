@@ -14,6 +14,7 @@
       }
     }
   </script>
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
 </head>
 <body>
   <dialog id="loading" aria-labelledby="loading-title">
@@ -106,6 +107,8 @@
     <a class="donate-link" href="https://stijndekker.nl/donatie" target="_blank" rel="noopener noreferrer">Make a donation</a>
   </dialog>
   <script type="module">
+    // Request the city's files now, while the viewer's code downloads.
+    import('./src/scene/downloads.js').catch(() => {});
     const info = document.querySelector('#map-info');
     document.querySelector('#info-button').addEventListener('click', () => info.showModal());
     info.addEventListener('keydown', event => event.stopPropagation());

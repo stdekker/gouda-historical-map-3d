@@ -177,6 +177,7 @@ public/
   textures/terrain.jpg        terrain heights over the map (debug ground texture)
 src/
   main.js, style.css          the Three.js app: setup, loading, layers, camera
+  scene/downloads.js          requests the data and models while the code loads
   scene/model.js              scene.json schema, ids, seeding from layout.json
   scene/geometry.js           pure 2D maths: footprints, row packing, capsules
   scene/terrain.js            ground height lookup (terrain.json, relief)

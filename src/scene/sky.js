@@ -77,7 +77,9 @@ export function createClouds(scene, world) {
   };
   const attach = shadowClouds(scene, uniforms);
   world.on(attach);
-  let water;
+  // Patch the built city now, so its shaders compile once, before the first frame.
+  attach();
+  let water = world.water.material;
   return { uniforms, update(dt, direction) {
     // Realism swaps the water material independently of scene edits.
     if (water !== world.water.material) {
