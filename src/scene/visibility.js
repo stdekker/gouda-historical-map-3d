@@ -101,7 +101,7 @@ export function facadeShadows(mesh) {
 
 // Use the closest point of the full cell bounds, including the tree crowns.
 // Separate entry and exit distances prevent flicker when panning near a threshold.
-export function splitTrees(cells, camera, near, far, changed) {
+export function splitTrees(cells, camera, near, far, changed, street) {
   for (const cell of cells) {
     if (!cell.visible) continue;
     const { min, max } = cell;
@@ -109,14 +109,33 @@ export function splitTrees(cells, camera, near, far, changed) {
     const y = Math.max(0, min.y - camera.y, camera.y - max.y);
     const z = Math.max(0, min.z - camera.z, camera.z - max.z);
     const distance = cell.card ? 400 : 480;
-    const card = x * x + y * y + z * z > distance * distance;
+    const card = !!far && x * x + y * y + z * z > distance * distance;
     if (card !== cell.card) changed = true;
     cell.card = card;
+    // Keep the existing large cells for distant views. Inside the closest
+    // cells, switch each tree separately so a whole orchard never pops in.
+    if (street && (cell.close || inRange(cell, camera, STREET))) {
+      cell.close = false;
+      for (const i of cell.indices) {
+        const e = street.matrices[i].elements;
+        const dx = camera.x - e[12], dy = camera.y - e[13] - 4 * e[5], dz = camera.z - e[14];
+        const radius = street.active[i] ? STREET.exit : STREET.enter;
+        const close = dx*dx + dy*dy + dz*dz <= radius*radius;
+        if (close !== !!street.active[i]) changed = true;
+        street.active[i] = close;
+        if (close) cell.close = true;
+      }
+    }
   }
   if (!changed) return false;
-  near.length = far.length = 0;
+  near.length = 0;
+  if (far) far.length = 0;
+  if (street) street.indices.length = 0;
   for (const cell of cells) {
-    if (cell.visible) (cell.card ? far : near).push(...cell.indices);
+    if (!cell.visible) continue;
+    if (cell.close) {
+      for (const i of cell.indices) (street.active[i] ? street.indices : near).push(i);
+    } else (cell.card ? far : near).push(...cell.indices);
   }
   return true;
 }

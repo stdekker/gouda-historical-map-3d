@@ -327,7 +327,7 @@ export const ROW_DEFAULTS = {
   setback: 0,
   seed: 1,
   variants: [0, 1, 2],
-  alleyChance: 0.08,
+  alleyChance: 0.16,
   heightRange: [0.9, 1.25],
 };
 

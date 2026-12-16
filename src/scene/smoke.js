@@ -37,10 +37,12 @@ const vertexShader = /* glsl */ `
 
   void main() {
     float life = ${LIFE.toFixed(1)} * mix(0.8, 1.2, aSeed.z);
-    float a = fract(uTime / life + aPhase);          // 0..1 through its life
+    // Keep successive puffs close together at the mouth without adding quads.
+    float phase = fract(uTime / life + aPhase);
+    float a = mix(phase * phase, phase, 0.16);
     float age = a * life;
     float strength = mix(0.55, 1.1, aSeed.z);
-    vAlpha = aFire.x * max(burning(uTime - age), aFire.y) * smoothstep(0.0, 0.06, a) * pow(1.0 - a, 1.1) * 0.9 * strength;
+    vAlpha = aFire.x * max(burning(uTime - phase * life), aFire.y) * smoothstep(0.0, 0.12, age) * pow(1.0 - a, 1.1) * 0.9 * strength;
     if (vAlpha < 0.002) {                            // not burning: drop the quad
       gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
       return;
@@ -49,12 +51,13 @@ const vertexShader = /* glsl */ `
     float calm = 1.0 / (1.0 + 0.25 * uWindSpeed);
     float rise = (3.5 * (1.0 - exp(-age / 2.0)) * strength + 0.3 * age) * mix(0.55, 1.0, calm);
     vec3 p = aEmitter + vec3(0.0, rise, 0.0);
-    float drift = uWindSpeed * 0.8 * max(age - 0.25, 0.0);
+    float clearRim = smoothstep(0.08, 0.85, rise);
+    float drift = uWindSpeed * 0.8 * max(age - 0.25, 0.0) * clearRim;
     p.xz += uWind * drift;
     float k = aPhase * 43.0 + aSeed.y * 17.0;
-    p.xz += vec2(sin(age * 1.3 + k), cos(age * 1.1 + k * 1.7)) * (0.15 + 0.22 * age);
+    p.xz += vec2(sin(age * 1.3 + k), cos(age * 1.1 + k * 1.7)) * (0.15 + 0.22 * age) * clearRim;
     p.y += sin(age * 0.9 + k) * 0.1 * age;
-    float size = mix(1.2, 5.5 + 0.25 * uWindSpeed, pow(a, 0.7)) * (0.85 + 0.3 * fract(k));
+    float size = mix(0.35, mix(1.2, 5.5 + 0.25 * uWindSpeed, pow(a, 0.7)), clearRim) * (0.85 + 0.3 * fract(k));
 
     vec4 mvPosition = viewMatrix * vec4(p, 1.0);
     float ang = k + age * 0.25;

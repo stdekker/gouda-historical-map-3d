@@ -23,11 +23,13 @@ Publishing leaves unrelated server files alone.
 
 ## Viewer controls
 
+Use **W/S** to move forward or back and **A/D** to move left or right relative to the camera. Hold two keys to move diagonally. Zoom in for slower movement. These keys pan the map in the viewer only. In the editor, **W** selects the Wall tool.
+
 **Layers → Birds** shows four small flocks from sunrise to sunset. Two adjust their routes 3 and 5 seconds after the camera settles. They cross the view on wide loops, usually 18–32 m above ground, climbing over taller landmarks. Two range farther across the city. Birds keep flying when the clock is paused, like the smoke and windmills.
 
 **Layers → Street paving** shows cobbles on drawn roads and along the street side of house rows. The 3.5 m strips along rows are inferred and have no effect on placement. The viewer generates repeating colour and normal maps for cobbles, brickwork and clay roof tiles at startup.
 
-**Graphics → Sky view** looks towards the sun or moon from above the rooftops. Drag to look around. Press Escape or uncheck Sky view to return to the map. On phones, reopen the Gouda panel to reach the checkbox. Try `?sky&time=5.25` for sunrise or `?sky&time=0` for midnight. Clouds and their shadows follow the wind even while the clock is paused.
+Clouds and their shadows follow the wind even while the clock is paused.
 
 **Graphics → Realism** adds live water reflections with wind-driven ripples. It starts on when the browser reports a hardware renderer with floating-point render targets. Software rendering and hidden adapter details default to off. The switch remembers your choice in this browser. Turn it off to skip the extra rendering pass. The Water layer controls the whole surface separately.
 
@@ -116,6 +118,7 @@ Canals and rivers cut through a garden: plots, paths and hedge stop at the water
 - **Chimney smoke:** each house GLB marks its flues with empties named `smoke*`. About a third of chimneys smoke now and then, each on its own cycle of burning and going out (roughly 1.5 to 3.5 minutes), so only some smoke at a time. The puffs are animated in one instanced shader (`src/scene/smoke.js`), so they cost no work on the CPU per frame.
 - **Day and night:** a full day takes 10 minutes (`DAY_SECONDS` in `src/scene/sun.js`).
   - The *Time* controls in the side panel show the clock. Drag the slider to scrub through the day, and use the button to pause. `?time=21.5` in the URL starts at 21:30.
+  - All four faces of St. Janskerk show the same simulated time, updated each minute. To add another tower, register its asset in `src/scene/towerClocks.js` with a local centre, distance from the tower axis, dial radius in metres and face angles in degrees from +Z towards +X. The gold hands and Roman numerals are illustrative.
   - The sun follows a late-spring day at 52°N. It rises about 05:10 and sets about 18:50. A full moon follows the opposite path. The rotating stars are illustrative. The sky, fog, ambient light and smoke colour follow the time of day.
   - **Window lights:** about 60% of houses light their windows. They come on one by one, from about 40 minutes before sunset until well after it, and each brightens over half an hour. Lamps differ a little in brightness. Most go out around 22:00. A few stay lit later and fade slowly, each at its own time, and all are dark by morning light.
   - **Smoke at night:** most hearths are banked between 22:00 and 22:45 and lit again from first light. Only houses with a late light still burning keep their chimney smoking (`hearth()` in `src/scene/sun.js`). Which house does what is fixed by its position. The glow is added to the house `window` material per instance, so the iron wall anchors have their own `iron` material.
@@ -265,7 +268,9 @@ House details switch by distance to the nearest point of a cell, including camer
 
 Brick windows simulate a 16 cm recess by shifting the frame and glass with the viewing angle. This estimated depth fades between 40 and 70 m. Timber shopfronts and door fanlights stay flush. Rooflines, stepped gables, door faces, windows and their night lighting remain visible at long range. The signs, yard furnishings and darker drainage courses along the paving are illustrative. They do not identify documented trades or drain locations.
 
-**Distant lindens.** At startup the viewer renders 56 views of each used linden variant to a texture atlas. Beyond 480 m from the nearest point of a cell, each linden uses a two-triangle cutout instead of 372 triangles. The full model returns at 400 m. The main view, canal reflections and sun shadows each select their own angle. The cutouts approximate lighting and depth, so outlines can shift slightly when the angle changes. Fruit trees and landmarks keep their original geometry.
+**Street trees.** Within 45 m, each linden and fruit tree switches to a branching model with textured bark and overlapping sprays of leaves. Beyond 55 m, the simpler model keeps the bark texture and uses a repeating leaf texture on its crown. The distant linden cutouts also include these textures. The crown outline can change slightly at the switch.
+
+**Distant lindens.** At startup the viewer renders 56 views of each used linden variant to a texture atlas. Beyond 480 m from the nearest point of a cell, each linden uses a two-triangle cutout instead of 372 triangles. The simpler 3D model returns at 400 m. The main view, canal reflections and sun shadows each select their own angle. The cutouts approximate lighting and depth, so outlines can shift slightly when the angle changes.
 
 Compare `?debug` with `?debug&impostors=0` at the same camera position. The tree total includes the cutouts shown as “cards”.
 

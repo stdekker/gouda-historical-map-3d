@@ -58,7 +58,7 @@ function gateFacing(arched) {
 const facings = [gateFacing(false), gateFacing(true)];
 const finish = new THREE.MeshStandardMaterial({ roughness: 0.9 });
 
-export function houseDetails({ houses, corners, gates, fp }, bases, ground, matrix) {
+export function houseDetails({ houses, corners, gates, fp }, bases, ground, matrix, flues) {
   const windows = [], owners = [], doors = [], doorColors = [];
   const signs = tradeSigns.map(() => []), ivy = [], barrels = [], hoops = [];
   const solid = { parts: [], colors: [] };
@@ -75,6 +75,16 @@ export function houseDetails({ houses, corners, gates, fp }, bases, ground, matr
     const random = rng(Math.round(x * 103 + z * 71));
     const wood = paint[Math.floor(random() * paint.length)];
     base = bases[i];
+    for (const f of flues[variant]) {
+      // Soot-black lining just below the lip, centred on the smoke origin.
+      block(f.x, f.y - 0.035, f.z, 0.46, 0.06, 0.58, '#080706');
+      if (VARIANTS[variant] === 'house_c') {
+        for (const side of [-1, 1]) {
+          block(f.x + side * 0.35, f.y + 0.01, f.z, 0.25, 0.1, 1.1, lime);
+          block(f.x, f.y + 0.01, f.z + side * 0.415, 0.45, 0.1, 0.27, lime);
+        }
+      }
+    }
     const front = depth / 2;
     const accent = rng(Math.round(x * 181 - z * 239));
     if (variant === 0 && accent() < 0.36) {
@@ -94,7 +104,7 @@ export function houseDetails({ houses, corners, gates, fp }, bases, ground, matr
         const low = eaves + rise - (Math.abs(k) + 0.5) * run * pitch;
         const h = run * pitch + 0.37;
         block(front + 0.13, low + h / 2, k * run, 0.36, h, run, brick, solid);
-        block(front + 0.13, low + h + 0.05, k * run, 0.42, 0.1, run + 0.05, lime);
+        block(front + 0.13, low + h + 0.05, k * run, 0.42, 0.1, run + 0.05, brick);
       }
     }
     // Vary the attic trim without covering the existing loading hatches.

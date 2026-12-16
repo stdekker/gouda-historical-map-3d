@@ -11,10 +11,10 @@ import { createClouds, skyFragment } from './sky.js';
 const DIST = 1600;                         // light distance from the target (shadow camera)
 // Clear sky, horizon haze and warm cloud light from colors_trees_water_sky.jpg.
 const SKY = { day: '#709cc6', haze: '#c5d4cd', cream: '#f0e3bb', dusk: '#aa8271', night: '#192536' };
-const HEMI = { day: ['#e8eef2', '#8a7a5a', 1.3], night: ['#8794a2', '#4b433b', 0.49] };
+const HEMI = { day: ['#e8eef2', '#8a7a5a', 1.3], night: ['#7096d3', '#344465', 0.42] };
 const SUN = { low: '#ffad66', high: '#fff1d6', strength: 2.4 };
-const MOON = { color: '#e9e3cb', strength: 0.31 };
-const EARTH = { day: '#a9966e', night: '#15130f' };   // background below the horizon
+const MOON = { color: '#83acf5', strength: 0.25 };
+const EARTH = { day: '#a9966e', night: '#0e1524' };   // background below the horizon
 
 const domeVertex = /* glsl */ `
   varying vec3 vDir;
@@ -115,8 +115,8 @@ export function createDayNight({ scene, sun, hemi, world, quality }) {
     const close = focusShadows(camera, target);
 
     hemi.intensity = THREE.MathUtils.lerp(HEMI.night[2], HEMI.day[2], light);
-    // Stronger daytime contrast and a little more moonlight in dark streets.
-    sun.intensity *= 1 + close * THREE.MathUtils.lerp(0.45, 0.12, light);
+    // Keep the street-level moonlight subdued beside the lit windows.
+    sun.intensity *= 1 + close * THREE.MathUtils.lerp(0.15, 0.12, light);
     hemi.intensity *= 1 + close * THREE.MathUtils.lerp(0.25, -0.09, light);
     hemi.color.lerpColors(c.hemiSky[0], c.hemiSky[1], light);
     hemi.groundColor.lerpColors(c.hemiGround[0], c.hemiGround[1], light);

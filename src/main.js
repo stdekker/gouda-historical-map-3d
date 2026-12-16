@@ -10,7 +10,7 @@ import { createDayNight } from './scene/daynight.js';
 import { skyQuality } from './scene/graphics.js';
 import { createBirds } from './scene/birds.js';
 import { bindRealism } from './scene/realism.js';
-import { DAY_SECONDS, clockText, skyAt } from './scene/sun.js';
+import { DAY_SECONDS, clockText } from './scene/sun.js';
 
 const ASSETS = 'public/assets/';
 const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat'];
@@ -218,48 +218,44 @@ function refreshPlaces(world) {
 
 // ------------------------------------------------------------------ camera moves
 let flight = null;
-const skyView = document.querySelector('[data-sky-view]');
-let savedView, drag;
-function leaveSky() {
-  if (!savedView) return;
-  camera.copy(savedView);
-  labelRenderer.domElement.style.visibility = '';
-  savedView = drag = null;
-  skyView.checked = false;
-  controls.enabled = true;
+const movement = new Set();
+const pan = new THREE.Vector3();
+let movedAt = 0;
+function moveCamera() {
+  const now = performance.now();
+  const dt = Math.min((now - movedAt) / 1000, 0.1);
+  movedAt = now;
+  if (!movement.size) return;
+  const forward = movement.has('w') - movement.has('s');
+  const right = movement.has('d') - movement.has('a');
+  const yaw = controls.getAzimuthalAngle();
+  const speed = controls.getDistance() * 0.38;
+  pan.set(right * Math.cos(yaw) - forward * Math.sin(yaw), 0,
+    -forward * Math.cos(yaw) - right * Math.sin(yaw)).setLength(speed * dt);
+  camera.position.add(pan);
+  controls.target.add(pan);
 }
-skyView.addEventListener('change', () => {
-  if (!skyView.checked) return leaveSky();
+window.addEventListener('keydown', e => {
+  const key = e.key.toLowerCase();
+  if (!['w', 'a', 's', 'd'].includes(key) || e.repeat || e.defaultPrevented ||
+      e.ctrlKey || e.metaKey || e.altKey || !controls.enabled ||
+      e.target.isContentEditable || e.target.closest?.('input, textarea, select')) return;
+  if (app.editor?.active) return; // dev-only
   flight = null;
-  savedView = camera.clone();
-  labelRenderer.domElement.style.visibility = 'hidden';
-  controls.enabled = false;
-  const { dir, moon, elevation } = skyAt(time.hour);
-  if (window.innerWidth <= 600) document.querySelector('.panel').open = false;
-  const [x,y,z] = elevation > -1.5 ? dir : moon;
-  const distance = 320 / Math.hypot(x,z);
-  camera.position.set(controls.target.x-x*distance, 46, controls.target.z-z*distance);
-  camera.rotation.set(Math.max(.17, Math.asin(y)-.53), Math.atan2(-x,-z), 0, 'YXZ');
-  camera.fov = 72;
-  camera.updateProjectionMatrix();
+  moveCamera();
+  movement.add(key);
 });
-canvas.addEventListener('pointerdown', e => {
-  if (!savedView || !e.isPrimary) return;
-  canvas.setPointerCapture(e.pointerId);
-  drag = e;
+window.addEventListener('keyup', e => {
+  const key = e.key.toLowerCase();
+  if (!movement.has(key)) return;
+  moveCamera();
+  movement.delete(key);
 });
-canvas.addEventListener('pointermove', e => {
-  if (!drag || drag.pointerId !== e.pointerId) return;
-  const scale = 1.15 / canvas.clientHeight;
-  camera.rotation.y += (e.clientX-drag.clientX)*scale;
-  camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x+(e.clientY-drag.clientY)*scale,-.48,1.56);
-  drag = e;
-});
-canvas.addEventListener('lostpointercapture', () => { drag = null; });
-window.addEventListener('keydown', e => { if (e.key === 'Escape') leaveSky(); });
+window.addEventListener('blur', () => movement.clear());
+document.addEventListener('focusin', () => movement.clear());
 
 function flyTo(x, z, dist, overview = false) {
-  leaveSky();
+  movement.clear();
   const target = new THREE.Vector3(x, 2, z);
   const offset = overview ? new THREE.Vector3(-150, 750, 1100) : new THREE.Vector3(-0.35, 0.75, 0.75).multiplyScalar(dist);
   flight = {
@@ -318,10 +314,6 @@ document.querySelectorAll('[data-layer]').forEach((input) => {
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
-  if (savedView) {
-    savedView.aspect = camera.aspect;
-    savedView.updateProjectionMatrix();
-  }
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   labelRenderer.setSize(window.innerWidth, window.innerHeight);
@@ -343,14 +335,12 @@ await load().then((world) => {
   renderer.info.autoReset = false;
   document.querySelectorAll('[data-layer]').forEach(applyLayer);   // start as the checkboxes say
   applyDeepLink(world);
-  const query = new URLSearchParams(location.search);
-  if (query.has('sky') && !query.has('edit')) skyView.click();
   // dev-start
   const debug = createDebug({ ...app, world });
   const editButton = document.querySelector('[data-edit]');
   let editor = null;
   async function startEditor() {
-    leaveSky();
+    movement.clear();
     if (!editor) {
       const { createEditor } = await import('./editor/editor.js');
       editor = createEditor({ ...app, world, debug });
@@ -366,6 +356,7 @@ await load().then((world) => {
     const dt = clock.getDelta();
     debug.update(dt); // dev-only
     editor?.update(dt); // dev-only
+    if (movement.size) moveCamera();
     if (flight) {
       flight.t = Math.min(1, flight.t + dt / 1.6);
       const k = flight.t * flight.t * (3 - 2 * flight.t);
@@ -373,7 +364,7 @@ await load().then((world) => {
       controls.target.lerpVectors(flight.fromTarget, flight.toTarget, k);
       if (flight.t >= 1) flight = null;
     }
-    if (!savedView) controls.update();
+    controls.update();
     const sky = tickTime(dt);
     world.update(dt, sky);
     updateBirds(dt, sky.hour, camera, controls.target);

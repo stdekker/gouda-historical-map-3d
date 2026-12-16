@@ -122,14 +122,14 @@ export const skyFragment = field + /* glsl */ `
     sky += vec3(.78,.32,.10)*twilight*exp(-ds*2.7);
     sky += vec3(.92,.91,1.)*stars(d)*night*horizon*.84;
     float glare = exp(-ds*9.)*.33 + exp(-ds*47.)*.87;
-    float halo = exp(-dm*7.)*.095 + exp(-dm*32.)*.21;
+    vec3 halo = vec3(.46,.65,1.) * (exp(-dm*7.)*.06 + exp(-dm*32.)*.15);
     vec3 sunlight = mix(vec3(1.,.55,.21),vec3(1.,.95,.77),smoothstep(.0,.24,solar.y));
-    sky += sunlight*glare + vec3(1.,.89,.63)*halo;
+    sky += sunlight*glare + halo;
     float sunDisc = 1.-smoothstep(.00465-aa,.00465+aa,ds);
     float moonDisc = 1.-smoothstep(.007-aa,.007+aa,dm);
     vec2 lunarUV = vec2(dot(d,normalize(cross(solar,vec3(0,1,0)))),y+solar.y);
     float maria = texture2D(cloudMap,lunarUV*26.).g;
-    sky += sunlight*sunDisc*2.2 + vec3(1.,.92,.71)*moonDisc*(.85-.55*maria);
+    sky += sunlight*sunDisc*2.2 + vec3(.69,.82,1.)*moonDisc*(.65-.4*maria);
 
     // Slender high veils above banks of cumulus. Integrate the low layer
     // from its shaded base towards the sunlit crowns.
@@ -141,12 +141,12 @@ export const skyFragment = field + /* glsl */ `
     vec2 veilUV = (eye-.27*cloudDrift+d.xz*(4200.-height)/slope)/period;
     veilUV += .085*(texture2D(cloudMap,veilUV*.68).rg-.5);
     float veil = smoothstep(.39,.75,texture2D(cloudMap,veilUV*vec2(.62,1.43),.8).b);
-    sky = mix(sky, mix(vec3(.066,.065,.060),vec3(.81,.8,.71),daylight)
+    sky = mix(sky, mix(vec3(.025,.038,.065),vec3(.81,.8,.71),daylight)
       + halo + glare, veil*.38*horizon);
     vec3 clouds = vec3(0.);
     float transmission = 1.;
-    vec3 shade = mix(vec3(.018,.021,.027),vec3(.18,.21,.23),daylight);
-    vec3 cream = mix(vec3(.095,.098,.091),vec3(.91,.855,.72),daylight);
+    vec3 shade = mix(vec3(.009,.015,.029),vec3(.18,.21,.23),daylight);
+    vec3 cream = mix(vec3(.038,.059,.099),vec3(.91,.855,.72),daylight);
     cream += vec3(.38,.12,.02)*twilight;
     float forward = mix(pow(max(dot(d,-solar),0.),6.),pow(max(dot(d,solar),0.),6.),daylight);
     // Bend each bank independently. Filter to the spacing between samples
@@ -167,7 +167,7 @@ export const skyFragment = field + /* glsl */ `
       float sunward = textureLod(cloudMap,uv+solar.xz*.019*(2.*daylight-1.),lod).r;
       float lit = clamp(.31 + t*.9 + (n.r-sunward)*2.6 + (detail-.5)*.63 + grain*.24,0.,1.);
       vec3 paint = mix(shade,cream,lit*lit);
-      paint += cream*forward*(1.-density)*.75 + vec3(1.,.83,.56)*halo*.38;
+      paint += cream*forward*(1.-density)*.75 + halo*.38;
       float opacity = 1.-exp(-density*6./float(STEPS));
       clouds += transmission*opacity*paint;
       transmission *= 1.-opacity;

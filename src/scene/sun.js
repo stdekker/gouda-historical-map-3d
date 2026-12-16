@@ -96,9 +96,14 @@ export function hearth(hour, seed, lightOn = 0) {
   return { fire: Math.max(usual, late), keep: Math.max(0, late - usual) };
 }
 
+/** Whole minutes since midnight, shared by the panel and tower dials. */
+export function clockMinutes(hour) {
+  return Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6) % 1440;
+}
+
 /** "hh:mm" of an hour value. */
 export function clockText(hour) {
-  const m = Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6);
+  const m = clockMinutes(hour);
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 

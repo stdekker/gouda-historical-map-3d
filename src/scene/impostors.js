@@ -8,7 +8,8 @@ function bake(renderer, group, center, radius) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, Math.PI));
   for (const part of group.children) {
-    scene.add(new THREE.Mesh(part.geometry, new THREE.MeshLambertMaterial({ color: part.material.color })));
+    const { color, map } = part.material;
+    scene.add(new THREE.Mesh(part.geometry, new THREE.MeshLambertMaterial({ color, map })));
   }
   const camera = new THREE.OrthographicCamera(-radius, radius, radius, -radius, 0, 4 * radius);
   const previous = renderer.getRenderTarget();

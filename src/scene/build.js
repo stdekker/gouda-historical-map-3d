@@ -13,6 +13,7 @@ import { offsetPolyline, polylineCapsules, segmentsOf, rng, footprint, pointInPo
 import { dressCity, projectSurface } from './materials.js';
 import { placeAll, placeTrees, towerAngle, towerYaw, wallOverlap } from './placement.js';
 import { createTreeCards } from './impostors.js';
+import { addStreetTrees } from './streetTrees.js';
 import { createInstancer, trackInstances } from './instances.js';
 import { houseDetails, paint } from './houseDetails.js';
 import { STREET, NEIGHBOURHOOD } from './visibility.js';
@@ -22,6 +23,7 @@ import { gardenPlots, PATTERNS, ringArea, ringBounds } from './gardens.js';
 import { createSmoke } from './smoke.js';
 import { normWind, windVector, faceWindRot } from './wind.js';
 import { windowLight, hearth } from './sun.js';
+import { createTowerClocks } from './towerClocks.js';
 
 export const HOUSE_VARIANTS = ['house_a', 'house_b', 'house_c'];
 const WALL_COLORS = ['#a4573b', '#9c5a3c', '#b0623f', '#8f4c33', '#b86e4c', '#a86a4a', '#c58a64'];   // brick
@@ -618,6 +620,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     return g;
   }
 
+  const towerClocks = createTowerClocks();
   function buildLandmarks() {
     clear(groups.landmarks);
     clear(groups.landmarkLabels);
@@ -637,6 +640,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       obj.rotation.y = lm.asset === 'tower' ? towerYaw(angle) : -angle;
       obj.userData.landmark = lm;
       obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      if (asset) towerClocks.attach(obj, lm.asset);
       groups.landmarks.add(obj);
       world.landmarks.push(obj);
       const sails = obj.getObjectByName('sails');
@@ -815,7 +819,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     for (const select of houseBatches) if (select(frustum.planes, light, floor, pad, reflect, camera.position)) changed = true;
     for (const select of treeBatches) select(frustum.planes, light, floor, pad, reflect, camera.position);
     if (changed && lastHour !== null) setWindowLights(lastHour);
-    const count = (sum, group) => sum + (group.children[0]?.count || 0);
+    const count = (sum, group) => sum + (group.children[0]?.count || 0) + (group.userData.streetTree?.count || 0);
     world.visibleCounts.houses = layers.houses.visible ? groups.houses.children.reduce(count, 0) : 0;
     world.visibleCounts.cards = layers.trees.visible
       ? cardMeshes.reduce((sum, mesh) => sum + mesh.count, 0) : 0;
@@ -883,7 +887,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       for (const mesh of group.children) if (mesh.material.name === 'window') lightWindows(mesh);
       groups.houses.add(group);
     });
-    for (const details of houseDetails(placement, bases, ground, matrix)) {
+    for (const details of houseDetails(placement, bases, ground, matrix, HOUSE_VARIANTS.map(flues))) {
       const owners = details.owners?.map(i => households[i]);
       houseBatches.push(trackInstances({ children: [details.mesh] }, details.parts, owners, null, details.range));
       if (owners) lightWindows(details.mesh);
@@ -906,6 +910,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       const group = instanced(name, matrices, colorFor);
       const cards = greens && treeCards?.(name, group, matrices, greens);
       if (cards) cardMeshes.push(cards.mesh);
+      addStreetTrees(name, group, matrices, greens);
       treeBatches.push(trackInstances(group, matrices, null, cards));
       groups.trees.add(group);
     }
@@ -929,13 +934,21 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
 
   // ---------------------------------------------------------------- smoke, wind
   const fluesCache = new Map();
-  /** Flue positions of a house asset (its "smoke*" nodes), in asset space. */
+  /** Markers centre the flues, but their height varies relative to the cap. */
   function flues(name) {
     if (!fluesCache.has(name)) {
       const root = assets[name];
       root.updateMatrixWorld(true);
       const list = [];
-      root.traverse((o) => { if (o.name.startsWith('smoke')) list.push(o.getWorldPosition(new THREE.Vector3())); });
+      let cap = -Infinity;
+      root.traverse((o) => {
+        if (o.name.startsWith('smoke')) list.push(o.getWorldPosition(new THREE.Vector3()));
+        if (o.isMesh && o.material.name === 'trim')
+          cap = Math.max(cap, new THREE.Box3().setFromObject(o).max.y);
+      });
+      // The cottage has a solid lid. Its added rim extends 10 cm above it.
+      if (Number.isFinite(cap)) for (const f of list)
+        f.y = cap + (name === 'house_c' ? 0.1 : 0) - 0.06;
       fluesCache.set(name, list);
     }
     return fluesCache.get(name);
@@ -1073,6 +1086,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     const { from, speed } = normWind(world.model?.wind);
     if (sky) {
       daylight.value = sky.light;
+      towerClocks.update(sky.hour);
       smokeTint.lerpColors(SMOKE_NIGHT, SMOKE_DAY, sky.light);
       if (lastHour === null || Math.abs(sky.hour - lastHour) > 0.004) {   // about every 15 game seconds
         setWindowLights(sky.hour);

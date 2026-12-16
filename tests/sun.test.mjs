@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { skyAt, sunAt, daylight, windowLight, hearth, clockText, shadowExtent, SUNRISE, SUNSET } from '../src/scene/sun.js';
+import { skyAt, sunAt, daylight, windowLight, hearth, clockMinutes, clockText, shadowExtent, SUNRISE, SUNSET } from '../src/scene/sun.js';
 
 test('full moon and stars follow the solar clock across midnight', () => {
   const midnight = skyAt(0);
@@ -72,6 +72,16 @@ test('hearths: on by day and evening, mostly out at night, back in the morning',
   const late = houses.findIndex((s) => windowLight(1, s) > 0.5);
   assert.ok(hearth(1, 0.5, windowLight(1, houses[late])).keep > 0.5, 'a house with a light burning keeps its fire up');
   assert.equal(burning(SUNRISE + 1.8), 1, 'all lit again after first light');
+});
+
+test('tower dials follow the panel minute and wrap at noon and midnight', () => {
+  for (const [hour, dial, panel] of [
+    [10.15, 609, '10:09'], [12, 0, '12:00'], [15.5, 210, '15:30'],
+    [23.999, 719, '23:59'], [24, 0, '00:00'],
+  ]) {
+    assert.equal(clockMinutes(hour) % 720, dial);
+    assert.equal(clockText(hour), panel);
+  }
 });
 
 test('clockText', () => {

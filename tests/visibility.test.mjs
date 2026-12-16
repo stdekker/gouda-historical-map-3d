@@ -99,6 +99,36 @@ test('facade shadows restrict only the depth draw and recover after zooming in',
   assert.equal(mesh.count, 3);
 });
 
+test('street trees switch individually, including fruit trees without distant cards', () => {
+  for (const far of [[], null]) {
+    const cells = [{ min: { x: 0, y: 0, z: 0 }, max: { x: 60, y: 10, z: 2 }, indices: [0, 1] }];
+    const matrices = [0, 60].map(x => ({ elements: { 5: 1, 12: x, 13: 0, 14: 0 } }));
+    const street = { matrices, active: new Uint8Array(2), indices: [] };
+    const normal = [];
+    function move(x, y = 4) {
+      const changed = selectInstances(cells, normal, [], sun, 0, 0);
+      return splitTrees(cells, { x, y, z: 0 }, normal, far, changed, street);
+    }
+    move(0);
+    assert.deepEqual(street.indices, [0]);
+    assert.deepEqual(normal, [1]);
+    assert.equal(move(10), false);
+    assert.ok(move(20));
+    assert.deepEqual(street.indices, [0, 1]);
+    assert.deepEqual(normal, []);
+    move(60);
+    assert.deepEqual(street.indices, [1]);
+    assert.deepEqual(normal, [0]);
+    move(60, 800);
+    assert.deepEqual(street.indices, []);
+    assert.deepEqual(normal, far ? [] : [0, 1]);
+    if (far) assert.deepEqual(far, [0, 1]);
+    move(0);
+    assert.deepEqual(street.indices, [0]);
+    assert.deepEqual(normal, [1]);
+  }
+});
+
 test('linden cells switch once per threshold and never duplicate a tree', () => {
   const cells = [0, 600].map((x, i) => ({ ...bounds(x), indices: [i, i + 2] }));
   const near = [], far = [];

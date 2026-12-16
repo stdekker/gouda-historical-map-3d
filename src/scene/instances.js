@@ -3,13 +3,9 @@ import { EAVE, HOUSES } from './geometry.js';
 import { dressWindow } from './windows.js';
 import { facadeShadows, instanceCells, selectInstances, splitTrees, NEIGHBOURHOOD, STREET } from './visibility.js';
 import { ageFacade, streetJoinery } from './street.js';
+import { textureTree } from './streetTrees.js';
 
 const TINTED = new Set(['wall', 'roof', 'shutter_green', 'shutter_red', 'door_green', 'timber', 'oak']);
-// Sunlit olive, shaded leaves and warm bark sampled from colors_trees_water_sky.jpg.
-const TREE_COLORS = new Map([
-  ['foliage', '#72684e'], ['foliage_dark', '#4d462f'], ['leaf', '#635c41'],
-  ['bark', '#64492e'], ['wood', '#3e2c18'],
-]);
 
 // Cache by source model so future detail levels can share the same placement.
 export function createInstancer(assets) {
@@ -25,14 +21,26 @@ export function createInstancer(assets) {
       root.traverse((o) => {
         if (!o.isMesh) return;
         const material = o.material.clone();
-        if (tree && TREE_COLORS.has(material.name)) material.color.set(TREE_COLORS.get(material.name));
         if (colored && !material.map && HOUSES[name] && TINTED.has(material.name)) material.color.set('#ffffff');
         const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        if (tree) textureTree(name, geometry, material);
         if (HOUSES[name]) {
           dressWindow(geometry, material, name);
           ageFacade(geometry, material);
-          const [, width, , rise] = HOUSES[name];
+          const [, width, eaves, rise] = HOUSES[name];
           const p = geometry.attributes.position;
+          if (name === 'house_b' && material.name === 'trim') {
+            // After window trim removal, only the step caps sit above the front eaves.
+            const colors = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
+            const brick = new THREE.Color('#894e3a');
+            for (let i = 0; i < p.count; i++) {
+              const tint = p.getX(i) > 0 && p.getY(i) > eaves ? brick : material.color;
+              colors.setXYZ(i, tint.r, tint.g, tint.b);
+            }
+            geometry.setAttribute('color', colors);
+            material.color.setScalar(1);
+            material.vertexColors = true;
+          }
           for (let i = 0; i < p.count; i++) {
             const z = p.getZ(i), excess = Math.abs(z) - width / 2 - EAVE;
             if (excess <= 0) continue;
@@ -109,6 +117,7 @@ export function trackInstances(group, matrices, records, cards, range) {
   const indices = [];
   const distant = records ? [] : null;
   const far = [];
+  const street = group.userData?.streetTree && { matrices, active: new Uint8Array(matrices.length), indices: [] };
   const active = records?.slice();
   const parts = group.children.map((mesh) => {
     if (records) mesh.userData.houses = active;
@@ -120,8 +129,10 @@ export function trackInstances(group, matrices, records, cards, range) {
   if (cards) group.add(cards.mesh);
   return (planes, light, floor, pad, reflect, cameraPosition) => {
     const changed = selectInstances(cells, indices, planes, light, floor, pad, reflect, cameraPosition, distant, range);
+    if (cards || street) {
+      if (!splitTrees(cells, cameraPosition, indices, cards ? far : null, changed, street)) return false;
+    } else if (!changed) return false;
     if (cards) {
-      if (!splitTrees(cells, cameraPosition, indices, far, changed)) return false;
       const { mesh, greens } = cards;
       mesh.count = far.length;
       far.forEach((source, i) => {
@@ -130,15 +141,16 @@ export function trackInstances(group, matrices, records, cards, range) {
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    } else if (!changed) return false;
+    }
     if (records) {
       active.length = indices.length;
       indices.forEach((source, i) => { active[i] = records[source]; });
     }
     for (const { mesh, colors, shadows } of parts) {
-      mesh.count = indices.length;
+      const selected = mesh.userData.streetTree ? street.indices : indices;
+      mesh.count = selected.length;
       shadows?.(mesh.count, distant.length);
-      indices.forEach((source, i) => {
+      selected.forEach((source, i) => {
         mesh.setMatrixAt(i, matrices[source]);
         if (colors) mesh.instanceColor.copyAt(i, colors, source);
       });

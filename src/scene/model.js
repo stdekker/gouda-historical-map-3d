@@ -9,7 +9,7 @@
 // map analysis (layout.json), so the scene starts out as analysed. Older
 // files without a `trees` list get the map's trees when they are migrated.
 
-import { QUAY, footprint, rng } from './geometry.js';
+import { QUAY, ROW_DEFAULTS, footprint, rng } from './geometry.js';
 import { normWind, WIND_DEFAULT } from './wind.js';
 
 export const VERSION = 1;
@@ -20,7 +20,7 @@ export const DEFAULTS = {
   canals: { points: [], width: 12 },
   rivers: { polygon: [] },
   roads: { points: [], width: 6 },
-  rows: { points: [], side: 'right', setback: 0, seed: 1, variants: [0, 1, 2], alleyChance: 0.08, heightRange: [0.9, 1.25] },
+  rows: { points: [], ...ROW_DEFAULTS },
   houses: { pos: [0, 0], rot: 0, variant: 0 },
   bridges: { pos: [0, 0], rot: 0, span: 10, width: 6 },   // span: water width crossed
   landmarks: { name: 'New landmark', asset: null, pos: [0, 0], rot: 0, size: [20, 14, 18], notes: '' },
