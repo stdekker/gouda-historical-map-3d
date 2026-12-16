@@ -1,11 +1,11 @@
 // Cells only select instances. The renderer still draws one batch per model part.
 const CELL = 64;
 
-export function instanceCells(matrices, boundsAt) {
+export function instanceCells(matrices, boundsAt, size = CELL) {
   const cells = new Map();
   matrices.forEach((matrix, i) => {
     const e = matrix.elements;
-    const key = Math.floor(e[12] / CELL) + ',' + Math.floor(e[14] / CELL);
+    const key = Math.floor(e[12] / size) + ',' + Math.floor(e[14] / size);
     const { min, max } = boundsAt(matrix);
     let cell = cells.get(key);
     if (!cell) {
@@ -51,12 +51,25 @@ function detailed(cell, camera, light, floor) {
   return x*x + y*y + z*z <= radius*radius;
 }
 
-// Keep source order within each tier. All parts share a single placement list.
-export function selectInstances(cells, indices, planes, light, floor, pad, reflect, camera, distant) {
+// Measure to the nearest point of each detail cell, including camera altitude.
+export const STREET = { enter: 45, exit: 55, size: 12 };
+export const NEIGHBOURHOOD = { enter: 150, exit: 175, size: 24 };
+
+function inRange(cell, camera, range) {
+  const { min, max } = cell;
+  const x = Math.max(0, min.x - camera.x, camera.x - max.x);
+  const y = Math.max(0, min.y - camera.y, camera.y - max.y);
+  const z = Math.max(0, min.z - camera.z, camera.z - max.z);
+  const radius = cell.inRange ? range.exit : range.enter;
+  return x*x + y*y + z*z <= radius*radius;
+}
+
+export function selectInstances(cells, indices, planes, light, floor, pad, reflect, camera, distant, range) {
   let changed = false;
   for (const cell of cells) {
-    const visible = inView(cell, planes, light, floor, pad, reflect);
-    const detail = visible && detailed(cell, camera, light, floor);
+    if (range) cell.inRange = inRange(cell, camera, range);
+    const visible = (!range || cell.inRange) && inView(cell, planes, light, floor, pad, reflect);
+    const detail = visible && (!distant || detailed(cell, camera, light, floor));
     if (cell.visible !== visible || cell.detail !== detail) changed = true;
     cell.visible = visible;
     cell.detail = detail;

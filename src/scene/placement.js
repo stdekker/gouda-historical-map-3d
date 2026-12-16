@@ -182,12 +182,15 @@ export function placeAll(scene, layout) {
   };
 
   const houses = [];
+  const gates = [], corners = new Map();
   const rejects = {};
   const count = (r) => { for (const [k, v] of Object.entries(r)) rejects[k] = (rejects[k] || 0) + v; };
   for (const row of scene.rows) {
     if (row.points.length < 2 || polylineLength(row.points) < 4) continue;
     const res = packRow(row, fp, isBlocked);
     houses.push(...res.houses);
+    gates.push(...res.gates);
+    for (const [house, sides] of res.corners) corners.set(house, sides);
     count(res.rejects);
   }
   // Gardens keep individual houses and scene trees out (house rows win).
@@ -206,7 +209,7 @@ export function placeAll(scene, layout) {
   }
 
   const fruit = gardens.flatMap(({ g }) => gardenPlots(g).trees);
-  const placement = { houses, houseRejects, towers, towerAngles, towerSites, wallSpans, banks, rejects, fp, water, zones, inGarden, fruit };
+  const placement = { houses, gates, corners, houseRejects, towers, towerAngles, towerSites, wallSpans, banks, rejects, fp, water, zones, inGarden, fruit };
   return { ...placement, ...placeTrees(scene, layout, placement) };
 }
 

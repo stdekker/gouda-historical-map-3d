@@ -25,6 +25,8 @@ Publishing leaves unrelated server files alone.
 
 **Layers → Birds** shows four small flocks from sunrise to sunset. Two adjust their routes 3 and 5 seconds after the camera settles. They cross the view on wide loops, usually 18–32 m above ground, climbing over taller landmarks. Two range farther across the city. Birds keep flying when the clock is paused, like the smoke and windmills.
 
+**Layers → Street paving** shows cobbles on drawn roads and along the street side of house rows. The 3.5 m strips along rows are inferred and have no effect on placement. The viewer generates repeating colour and normal maps for cobbles, brickwork and clay roof tiles at startup.
+
 **Graphics → Realism** adds live water reflections with wind-driven ripples. It starts on when the browser reports a hardware renderer with floating-point render targets. Software rendering and hidden adapter details default to off. The switch remembers your choice in this browser. Turn it off to skip the extra rendering pass. The Water layer controls the whole surface separately.
 
 ## Editor
@@ -68,6 +70,9 @@ Editing:
 - The properties panel edits widths, the wall height and tower spacing, and the bridge span, width and rotation. For house rows it sets the side (or **Flip side**), setback, alley chance, height range, house types and seed (**Reshuffle** re-rolls the row).
 - **Add house rows on both quays** (on a selected canal) creates the two quay rows the map analysis would make: 5 m quay street, gables to the water.
 
+- Row houses vary in depth, width, paint and gable details. The first and last houses on each straight run get side windows. **Alley chance** controls narrow passages with individual gates. These are reconstruction choices, including the dimensions and inferred corners.
+
+  Street references include Vermeer’s [The Little Street](https://www.rijksmuseum.nl/nl/collectie/object/Gezicht-op-huizen-in-Delft-bekend-als-Het-straatje--a7dbf937cbd6f7c30f66f8aca4a0207c) (c. 1658), De Hooch’s [The Courtyard of a House in Delft](https://www.nationalgallery.org.uk/paintings/pieter-de-hooch-the-courtyard-of-a-house-in-delft) (1658) and Berckheyde’s [Amsterdam street corner](https://www.rijksmuseum.nl/nl/collectie/object/Het-Oude-Zijds-Herenlogement-te-Amsterdam--a7b36ab6cea5b5d24461471dfd73e121) (1660–80). Surviving comparisons include Gouda’s [Het Grendeltje](https://www.openmonumentendag.nl/monument/het-grendeltje/) (shop and workshop, altered frontage) and Hoorn’s [Huis Bonck](https://www.hendrickdekeyser.nl/de-huizen/huis-bonck) (1624, merchant’s house).
 Saving:
 - **Ctrl+S** or **Save** writes `public/data/scene.local.json` through `tools/serve.py`. Git ignores this file and the newest 50 backups in `public/data/history/`.
 - The editor server loads your local map when present. A fresh checkout starts from the shared map. To resume from the shared map, move your local file aside and reload.
@@ -247,9 +252,18 @@ Every house also keeps 2.5 m clear of all water.
 
 Houses, trees and the wall are drawn as `InstancedMesh`. Wall and roof colours vary per instance, so the `wall` and `roof` material names matter, as do `foliage` and `foliage_dark` on the lindens.
 
-Houses and trees are grouped into 64 m cells for visibility checks. Each cell covers its models' full bounds and possible shadows. The debug panel shows how many instances remain for the view and shadows. Near the horizon all casters are retained. The renderer reuses one batch per model part across cells. House cells within 240 m of the camera keep full shadows, including cells whose projected shadows reach that area. They switch to simpler shadows beyond 280 m. Distant houses skip fine façade parts in the shadow pass only. Walls and roofs still cast shadows. Near the horizon all details cast shadows.
+House shells and trees use 64 m cells for visibility checks. Each cell covers the models and their possible shadows. The debug panel shows how many instances remain for the view and shadows. House cells within 240 m of the camera keep full shadows, including cells whose projected shadows reach that area. Beyond 280 m, walls and roofs still cast shadows while fine façade shadows drop out.
 
-**Distant lindens.** At startup the viewer renders 56 views of each used linden variant to a texture atlas. Beyond 480 m from the nearest point of a cell, each linden uses a two-triangle cutout instead of 372 triangles. The full model returns at 400 m. The main view, canal reflections and sun shadows each select their own angle. The cutouts approximate lighting and depth, so outlines can shift slightly when the angle changes. Fruit trees, buildings and landmarks keep their original geometry.
+House details switch by distance to the nearest point of a cell, including camera height. The different thresholds on approach and retreat prevent flicker when panning.
+
+| Detail | Cell size | Appears within | Disappears beyond |
+|---|---|---|---|
+| Sills, hinges, steps, shop signs, barrels and plants | 12 m | 45 m | 55 m |
+| Benches, gate surrounds, gable caps and the sides of timberwork | 24 m | 150 m | 175 m |
+
+Brick windows simulate a 16 cm recess by shifting the frame and glass with the viewing angle. This estimated depth fades between 40 and 70 m. Timber shopfronts and door fanlights stay flush. Rooflines, stepped gables, door faces, windows and their night lighting remain visible at long range. The signs, yard furnishings and darker drainage courses along the paving are illustrative. They do not identify documented trades or drain locations.
+
+**Distant lindens.** At startup the viewer renders 56 views of each used linden variant to a texture atlas. Beyond 480 m from the nearest point of a cell, each linden uses a two-triangle cutout instead of 372 triangles. The full model returns at 400 m. The main view, canal reflections and sun shadows each select their own angle. The cutouts approximate lighting and depth, so outlines can shift slightly when the angle changes. Fruit trees and landmarks keep their original geometry.
 
 Compare `?debug` with `?debug&impostors=0` at the same camera position. The tree total includes the cutouts shown as “cards”.
 

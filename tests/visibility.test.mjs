@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { facadeShadows, splitTrees, instanceCells, selectInstances, inView } from '../src/scene/visibility.js';
+import { facadeShadows, splitTrees, instanceCells, selectInstances, inView, STREET, NEIGHBOURHOOD } from '../src/scene/visibility.js';
 
 const sun = { x: 0, y: 1, z: 0 };
 const rightOf = (x) => [{ normal: { x: 1, y: 0, z: 0 }, constant: -x }];
@@ -36,6 +36,27 @@ test('retain offscreen casters, filtered edges and horizon shadows', () => {
   assert.equal(visible({ x: 1, y: 1, z: 0 }), false);
   assert.equal(visible({ x: -0.9, y: 1, z: 0 }, 1), true);
   assert.equal(visible({ x: 1, y: 0, z: 0 }), true);
+});
+
+test('street and neighbourhood details use separate distances and stable return bands', () => {
+  for (const range of [STREET, NEIGHBOURHOOD]) {
+    const cells = [{ ...bounds(0), indices: [1, 3] }];
+    const ids = [], far = [];
+    const move = (y, planes = []) => selectInstances(cells, ids, planes, sun, 0, 0, false,
+      { x: 0, y: y + 10, z: 0 }, far, range);
+    move(range.enter + 1);
+    assert.deepEqual(ids, []);
+    assert.ok(move(range.enter));
+    assert.deepEqual(ids, [1, 3]);
+    assert.equal(move(range.exit), false);
+    assert.ok(move(range.exit + 1));
+    assert.deepEqual(ids, []);
+    assert.equal(move(range.enter + 1), false);
+    move(0, rightOf(10));
+    assert.deepEqual(ids, []);
+    move(0);
+    assert.deepEqual(ids, [1, 3]);
+  }
 });
 
 test('house shadow tiers react to movement without losing visible instances', () => {

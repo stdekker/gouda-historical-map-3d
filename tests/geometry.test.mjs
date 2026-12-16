@@ -50,6 +50,24 @@ test('packRow fills a line on its side, gables facing the line, no overlaps', ()
   }
 });
 
+test('gates only span consecutive houses and corners face outwards', () => {
+  for (const side of ['left', 'right']) {
+    const row = { points: [[0, 0], [100, 0]], side, alleyChance: 1 };
+    const pack = (blocked = () => null) => packRow(row, new Footprints(), blocked);
+    const { houses, gates, corners } = pack();
+    assert.equal(gates.length, houses.length - 1);
+    assert.deepEqual(pack().gates, gates);
+    assert.equal(pack(b => b.tag === 'gate' ? 'road' : null).gates.length, 0);
+    assert.equal(corners.size, 2);
+    assert.deepEqual(corners.get(houses[0]), [side === 'right' ? -1 : 1]);
+    assert.deepEqual(corners.get(houses.at(-1)), [side === 'right' ? 1 : -1]);
+    gates.forEach(({ x }, i) => assert.ok(houses[i][0] < x && x < houses[i + 1][0]));
+    assert.ok(houses.every(h => h[5] > 1));
+    assert.ok(new Set(houses.map(h => h[4])).size > 1);
+    assert.equal(packRow({ ...row, alleyChance: 0 }, new Footprints()).gates.length, 0);
+  }
+});
+
 test('capsule and offset', () => {
   const ring = capsule(0, 0, 10, 0, 2);
   assert.ok(pointInPolygon(5, 1.9, ring) && pointInPolygon(11.9, 0, ring) && !pointInPolygon(5, 2.2, ring));

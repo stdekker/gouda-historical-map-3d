@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { facadeShadows, instanceCells, selectInstances, splitTrees } from './visibility.js';
+import { EAVE, HOUSES } from './geometry.js';
+import { dressWindow } from './windows.js';
+import { facadeShadows, instanceCells, selectInstances, splitTrees, NEIGHBOURHOOD, STREET } from './visibility.js';
+import { ageFacade, streetJoinery } from './street.js';
 
-const TINTED = new Set(['wall', 'roof']);
+const TINTED = new Set(['wall', 'roof', 'shutter_green', 'shutter_red', 'door_green', 'timber', 'oak']);
 // Sunlit olive, shaded leaves and warm bark sampled from colors_trees_water_sky.jpg.
 const TREE_COLORS = new Map([
   ['foliage', '#72684e'], ['foliage_dark', '#4d462f'], ['leaf', '#635c41'],
@@ -23,9 +26,45 @@ export function createInstancer(assets) {
         if (!o.isMesh) return;
         const material = o.material.clone();
         if (tree && TREE_COLORS.has(material.name)) material.color.set(TREE_COLORS.get(material.name));
-        if (colored && TINTED.has(material.name)) material.color.set('#ffffff');
-        parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material });
+        if (colored && !material.map && HOUSES[name] && TINTED.has(material.name)) material.color.set('#ffffff');
+        const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        if (HOUSES[name]) {
+          dressWindow(geometry, material, name);
+          ageFacade(geometry, material);
+          const [, width, , rise] = HOUSES[name];
+          const p = geometry.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            const z = p.getZ(i), excess = Math.abs(z) - width / 2 - EAVE;
+            if (excess <= 0) continue;
+            // Pull in the roof and bargeboards along the pitch.
+            p.setZ(i, z - Math.sign(z) * excess);
+            if (material.name === 'roof' || material.name === 'oak')
+              p.setY(i, p.getY(i) + excess * rise * 2 / width);
+          }
+          geometry.computeBoundingBox();
+          geometry.computeBoundingSphere();
+          // Keep the street-facing surfaces of frames, cornices and timberwork
+          // at every distance. Only their thickness needs a close-range batch.
+          if (geometry.index && ['trim', 'oak'].includes(material.name)) {
+            const faces = [], returns = [];
+            const index = geometry.index.array;
+            for (let i = 0; i < index.length; i += 3) {
+              const target = geometry.attributes.normal.getX(index[i]) > 0.99 ? faces : returns;
+              target.push(index[i], index[i + 1], index[i + 2]);
+            }
+            if (faces.length && returns.length) {
+              const sides = geometry.clone().setIndex(returns);
+              parts.push({ geometry: sides, material, range: NEIGHBOURHOOD });
+              geometry.setIndex(faces);
+            }
+          }
+        }
+        parts.push({ geometry, material });
       });
+      if (HOUSES[name]) {
+        const material = new THREE.MeshStandardMaterial({ vertexColors: true, name: 'joinery' });
+        parts.push({ geometry: streetJoinery(name), material, range: STREET });
+      }
       partsCache.set(key, parts);
     }
     return partsCache.get(key);
@@ -35,9 +74,10 @@ export function createInstancer(assets) {
   function instanced(name, matrices, colorFor) {
     const group = new THREE.Group();
     if (!matrices.length) return group;
-    for (const { geometry, material } of meshParts(name, !!colorFor)) {
+    for (const { geometry, material, range } of meshParts(name, !!colorFor)) {
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       mesh.userData.own = true;          // instance buffers only; geometry is shared
+      mesh.userData.range = range;
       matrices.forEach((m, i) => {
         mesh.setMatrixAt(i, m);
         const c = colorFor?.(material.name, i);
@@ -58,14 +98,14 @@ const FACADE = new Set(['trim', 'iron', 'window', 'shutter_green', 'shutter_red'
 
 // Keep full-model bounds for Three's camera, shadow and picking tests.
 // Compact the same source indices into every part, including colours and debug IDs.
-export function trackInstances(group, matrices, records, cards) {
+export function trackInstances(group, matrices, records, cards, range) {
   const box = new THREE.Box3();
   for (const mesh of group.children) {
     if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
     box.union(mesh.geometry.boundingBox);
   }
   const tmp = new THREE.Box3();
-  const cells = instanceCells(matrices, (m) => tmp.copy(box).applyMatrix4(m));
+  const cells = instanceCells(matrices, (m) => tmp.copy(box).applyMatrix4(m), range?.size);
   const indices = [];
   const distant = records ? [] : null;
   const far = [];
@@ -79,7 +119,7 @@ export function trackInstances(group, matrices, records, cards) {
   });
   if (cards) group.add(cards.mesh);
   return (planes, light, floor, pad, reflect, cameraPosition) => {
-    const changed = selectInstances(cells, indices, planes, light, floor, pad, reflect, records ? cameraPosition : null, distant);
+    const changed = selectInstances(cells, indices, planes, light, floor, pad, reflect, cameraPosition, distant, range);
     if (cards) {
       if (!splitTrees(cells, cameraPosition, indices, far, changed)) return false;
       const { mesh, greens } = cards;

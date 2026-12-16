@@ -13,17 +13,17 @@ export const HOUSES = {
   house_c: [8.0, 7.5, 3.8, 4.6],
 };
 export const VARIANTS = Object.keys(HOUSES);
-export const ROOF_OVERHANG = 0.35;
+export const EAVE = 0.06; // short side eaves on attached houses
 
 /** Roof footprint [depth, width] of a house variant (index) with its scales. */
 export function footprint(variant, sx = 1, sz = 1) {
   const [depth, width] = HOUSES[VARIANTS[variant]];
-  return [depth * sx + ROOF_OVERHANG, width * sz + 2 * ROOF_OVERHANG];
+  return [(depth + 0.35) * sx, (width + 2 * EAVE) * sz];
 }
 
 export const QUAY = 5.0;          // quay street between a canal bank and the facades
 export const GAP = 0.15;          // gap between neighbouring roofs in a row
-export const ALLEY = [2.0, 3.5];  // alley width range
+export const ALLEY = [1.15, 1.65];
 export const MARGIN = 0.05;       // clearance added around every house footprint
 const CELL = 16;                  // spatial-hash cell size
 
@@ -343,6 +343,7 @@ export function packRow(row, fp, isBlocked) {
   const variants = opt.variants.length ? opt.variants : [0, 1, 2];
   const sign = opt.side === 'left' ? -1 : 1;
   const houses = [];
+  const gates = [], corners = new Map();
   const rejects = {};
   const pts = opt.points;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -356,27 +357,47 @@ export function packRow(row, fp, isBlocked) {
     const nz = ux * sign;
     const phi = Math.atan2(-nz, -nx); // gable faces the line
     let t = 0.4;
+    let first, last, passage;
     for (let guard = 0; guard < 2000; guard++) {
       const variant = variants[Math.floor(r() * variants.length)];
-      const sx = uniform(r, 0.92, 1.1);
-      const sz = uniform(r, 0.9, 1.15);
+      const sx = round(uniform(r, 1.08, 1.42));
+      const sz = round(uniform(r, 0.84, 1.1));
       const hs = uniform(r, opt.heightRange[0], opt.heightRange[1]);
       const [depth, width] = footprint(variant, sx, sz);
       if (t + width > L - 0.4) break;
       const tc = t + width / 2;
       const off = opt.setback + depth / 2;
-      const res = placeHouse(fp, isBlocked, ax + ux * tc + nx * off, az + uz * tc + nz * off, phi, variant, sx, sz, hs, opt.id ?? -1);
+      const x = ax + ux * tc + nx * off, z = az + uz * tc + nz * off;
+      // Leave space for the returning frontage at inside bends.
+      const res = pts.length > 2 && nearestOnPolyline(pts, x, z).d < off - 0.01
+        ? 'bend' : placeHouse(fp, isBlocked, x, z, phi, variant, sx, sz, hs, opt.id ?? -1);
       if (Array.isArray(res)) {
+        first ??= res;
+        last = res;
+        if (passage) {
+          const d = opt.setback + 0.55;
+          const x = ax + ux * (t - passage / 2) + nx * d;
+          const z = az + uz * (t - passage / 2) + nz * d;
+          const gate = box(x, z, phi, 0.23, passage / 2 - 0.08, 'gate');
+          if (!isBlocked?.(gate) && !fp.hit(gate)) {
+            fp.add(gate);
+            gates.push({ x, z, rot: -phi, width: passage + 0.17 });
+          }
+        }
         houses.push(res);
-        t += width + GAP;
-        if (r() < opt.alleyChance) t += uniform(r, ...ALLEY);
+        passage = r() < opt.alleyChance ? uniform(r, ...ALLEY) : 0;
+        t += width + (passage || GAP);
       } else {
+        passage = 0;
         rejects[res] = (rejects[res] || 0) + 1;
         t += 1.0;
       }
     }
+    // Local +Z follows the row on its right bank.
+    if (first) corners.set(first, first === last ? [-1, 1] : [-sign]);
+    if (last && last !== first) corners.set(last, [sign]);
   }
-  return { houses, rejects };
+  return { houses, rejects, gates, corners };
 }
 
 /** Rows on both quays of a canal polyline (the analysis' canal-row rule). */

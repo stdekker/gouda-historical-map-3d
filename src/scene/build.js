@@ -9,10 +9,13 @@
 import * as THREE from 'three';
 import polygonClipping from 'polygon-clipping';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { polylineCapsules, segmentsOf, rng, footprint, pointInPolygon } from './geometry.js';
+import { offsetPolyline, polylineCapsules, segmentsOf, rng, footprint, pointInPolygon } from './geometry.js';
+import { dressCity, projectSurface } from './materials.js';
 import { placeAll, placeTrees, towerAngle, towerYaw, wallOverlap } from './placement.js';
 import { createTreeCards } from './impostors.js';
 import { createInstancer, trackInstances } from './instances.js';
+import { houseDetails, paint } from './houseDetails.js';
+import { STREET, NEIGHBOURHOOD } from './visibility.js';
 import { FLOATING, TREE_VARIANTS } from './model.js';
 import { createTerrain, lowest, rectPoints } from './terrain.js';
 import { gardenPlots, PATTERNS, ringArea, ringBounds } from './gardens.js';
@@ -25,7 +28,6 @@ const WALL_COLORS = ['#a4573b', '#9c5a3c', '#b0623f', '#8f4c33', '#b86e4c', '#a8
 const SMOKERS = 0.34;     // share of chimneys that light up now and then
 const MILL_TURN = 0.35;   // rad/s a post mill turns into a new wind
 const SAIL_SPIN = 0.16;   // sail speed (rad/s) per m/s of wind
-const WINDOW_GLOW = 1.1;  // emissive strength of a lit window (a soft candle/oil-lamp orange)
 const SMOKE_DAY = new THREE.Color(0.98, 0.97, 0.95);
 const SMOKE_NIGHT = new THREE.Color(0.05, 0.06, 0.085);
 const SMOKE_OPACITY = { day: 0.6, night: 1 };   // daylight shows smoke up; keep it lighter
@@ -195,9 +197,14 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   const landTop = new THREE.MeshStandardMaterial({ map: mapTex, roughness: 1 });
   const quay = new THREE.MeshStandardMaterial({ color: '#8a4b32', roughness: 0.95, side: THREE.DoubleSide });
   const roadMat = new THREE.MeshStandardMaterial({
-    color: '#b8ab92', roughness: 1, transparent: true, opacity: 0.85,
+    ...dressCity(assets, mapTex.anisotropy),
+    color: '#b8b0a1', roughness: .91, transparent: true, opacity: 0.85,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
+  const channelMat = roadMat.clone();
+  channelMat.color.set('#675849');
+  channelMat.polygonOffsetUnits = -4;
+  let channels;
   const placeholderMat = new THREE.MeshStandardMaterial({ color: '#b48cff', roughness: 0.9, transparent: true, opacity: 0.6 });
   const placeholderRoof = new THREE.MeshStandardMaterial({ color: '#7f55d6', roughness: 0.9, transparent: true, opacity: 0.7 });
   const placeholderEdge = new THREE.LineBasicMaterial({ color: '#3d1f8a' });
@@ -514,10 +521,23 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   // ---------------------------------------------------------------- roads
   function buildRoads() {
     clear(groups.roads);
-    const polys = [];
+    channels = null;
+    const polys = [], drains = [];
     for (const r of world.model.roads) {
       if (r.points.length < 2) continue;
       for (const ring of polylineCapsules(r.points, r.width)) polys.push([closeRing(ring)]);
+    }
+    // The historic street network is drawn into the map. Pave a strip on
+    // the street side of each house row without adding placement obstacles.
+    for (const row of world.model.rows) {
+      if (row.points.length < 2) continue;
+      const side = row.side === 'left' ? -1 : 1;
+      const front = offsetPolyline(row.points,side * (row.setback || 0));
+      const curb = offsetPolyline(row.points,side * ((row.setback || 0) - 3.5));
+      polys.push([closeRing(front.concat(curb.reverse()))]);
+      const a = offsetPolyline(row.points, side * ((row.setback || 0) - 2.85));
+      const b = offsetPolyline(row.points, side * ((row.setback || 0) - 3.06));
+      drains.push([closeRing(a.concat(b.reverse()))]);
     }
     let mp = union(polys);
     try { if (mp.length) mp = polygonClipping.intersection(mp, world.landMP); } catch (err) { console.warn(err); }
@@ -527,10 +547,27 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(index);
     geometry.computeVertexNormals();
+    projectSurface(geometry,'cobble');
     const mesh = new THREE.Mesh(geometry, roadMat);
     mesh.receiveShadow = true;
     mesh.userData.own = true;
     groups.roads.add(mesh);
+    if (!drains.length) return;
+    // Narrow darker courses along the paving, clipped at the same quay edges.
+    let strips;
+    try { strips = polygonClipping.intersection(union(drains), mp); }
+    catch (err) { console.warn(err); return; }
+    const channel = drape(strips, ROAD_EDGE, (x, z) => ground(x, z) + 0.065);
+    if (!channel.index.length) return;
+    const bed = new THREE.BufferGeometry();
+    bed.setAttribute('position', new THREE.Float32BufferAttribute(channel.positions, 3));
+    bed.setIndex(channel.index);
+    bed.computeVertexNormals();
+    projectSurface(bed, 'cobble');
+    channels = new THREE.Mesh(bed, channelMat);
+    channels.renderOrder = mesh.renderOrder + 1;
+    channels.userData.own = channels.receiveShadow = true;
+    groups.roads.add(channels);
   }
 
   // ---------------------------------------------------------------- bridges
@@ -766,6 +803,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), light = new THREE.Vector3();
   world.visibleCounts = { houses: 0, trees: 0 };
   world.updateVisibility = (camera, sun, reflect = false) => {
+    if (channels) channels.visible = camera.position.y < (channels.visible ? NEIGHBOURHOOD.exit : NEIGHBOURHOOD.enter);
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     light.subVectors(sun.position, sun.target.position).normalize();
@@ -812,12 +850,17 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     windowSets = [];
     const byVariant = HOUSE_VARIANTS.map(() => []);
     const records = HOUSE_VARIANTS.map(() => []);
+    const bases = [], households = [];
     placement.houses.forEach(([x, z, rot, variant, hs, sx, sz, src], index) => {
-      records[variant].push({ index, x, z, rot, variant: HOUSE_VARIANTS[variant], hs, sx, sz, src });
+      const rec = { index, x, z, rot, variant: HOUSE_VARIANTS[variant], hs, sx, sz, src };
+      rec.seed = windowSeed(rec);
+      households.push(rec);
+      records[variant].push(rec);
       // stand on the lowest corner of the footprint, so no corner floats
       const [depth, width] = footprint(variant, sx, sz);
       const y = lowest(terrain, rectPoints(x, z, -rot, depth / 2, width / 2)) - 0.05;
-      byVariant[variant].push(matrix(x, y, z, rot, sx, hs, sz));
+      bases.push(matrix(x, y, z, rot, sx, hs, sz));
+      byVariant[variant].push(bases[index]);
     });
     byVariant.forEach((matrices, v) => {
       // colours follow the house position, so they stay put when others change
@@ -825,13 +868,27 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       const group = instanced(HOUSE_VARIANTS[v], matrices, (matName, i) => {
         if (matName === 'wall') return pick(WALL_COLORS, records[v][i], 1);
         if (matName === 'roof') return pick(ROOF_COLORS, records[v][i], 2);
+        if (matName === 'timber' || matName.startsWith('shutter_')) return pick(paint, records[v][i], 3);
+        if (matName === 'door_green') return pick(paint, records[v][i], 4);
+        if (matName === 'oak') return pick(['#735237', '#513724', '#885634', '#493e31'], records[v][i], 5);
         return null;
       });
-      for (const rec of records[v]) rec.seed = windowSeed(rec);
+      for (const range of [STREET, NEIGHBOURHOOD]) {
+        const children = group.children.filter(mesh => mesh.userData.range === range);
+        if (!children.length) continue;
+        houseBatches.push(trackInstances({ children }, matrices, records[v], null, range));
+        groups.houses.add(...children);
+      }
       houseBatches.push(trackInstances(group, matrices, records[v]));
       for (const mesh of group.children) if (mesh.material.name === 'window') lightWindows(mesh);
       groups.houses.add(group);
     });
+    for (const details of houseDetails(placement, bases, ground, matrix)) {
+      const owners = details.owners?.map(i => households[i]);
+      houseBatches.push(trackInstances({ children: [details.mesh] }, details.parts, owners, null, details.range));
+      if (owners) lightWindows(details.mesh);
+      groups.houses.add(details.mesh);
+    }
     lastHour = null;                     // new houses: set their window lights next frame
     smokeSources = smokeEmitters(byVariant, records);
     world.smoke = createSmoke(smokeSources);
@@ -907,6 +964,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   // The window glass of each house variant gets a per-instance brightness
   // (attribute aLight) that the material adds as a warm emissive glow.
   let windowSets = [];
+  const daylight = { value: 1 };
   let lastHour = null;
   let smokeSources = [];
   /** Fixed per house (by position): who lights up when; see windowLight(). */
@@ -922,23 +980,78 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     geo.setAttribute('aLight', level);
     mesh.geometry = geo;
     mesh.userData.dispose = () => geo.dispose();
-    glowing(mesh.material);
+    glowing(mesh.material, !!geo.attributes.opening);
     windowSets.push({ level, records: mesh.userData.houses });
   }
 
-  function glowing(material) {
+  function glowing(material, front) {
     if (material.userData.glow) return;
     material.userData.glow = true;
     material.onBeforeCompile = (shader) => {
+      shader.uniforms.uDaylight = daylight;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aLight;\nvarying float vLight;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvLight = aLight;');
+        .replace('#include <common>', `#include <common>
+          attribute float aLight;
+          ${front ? 'attribute vec3 opening; attribute vec2 openingSize;' : ''}
+          varying vec2 vRecess;
+          varying vec4 vRoom;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec3 room = ${front ? 'opening' : 'vec3(uv, 0.0)'};
+          // Project the eye ray onto a pane 16 cm behind the wall. The
+          // instance axes include both house scale and the panel dimensions.
+          mat4 frame = modelViewMatrix * instanceMatrix;
+          vec3 right = ${front ? '-frame[2].xyz * openingSize.x' : 'frame[0].xyz'};
+          vec3 up = frame[1].xyz ${front ? '* openingSize.y' : ''};
+          vec3 toPane = (frame * vec4(position, 1.0)).xyz;
+          vRecess = vec2(0.);
+          if (dot(right,right) > 0.001 && length(toPane) < 70.0) {
+            float facing = max(0.01, -dot(toPane, normalize(cross(right, up))));
+            float depth = 0.16 * (1.0 - smoothstep(40.0, 70.0, length(toPane)));
+            vRecess = depth / facing * vec2(dot(toPane,right) / dot(right,right),
+                                            dot(toPane,up) / dot(up,up));
+          }
+          float seed = dot(instanceMatrix[3].xyz, vec3(0.137, 0.319, 0.257)) + room.z * 0.618;
+          vRoom = vec4(room.xy, fract(seed), aLight);`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vLight;')
+        .replace('#include <common>', '#include <common>\nuniform float uDaylight;\nvarying vec4 vRoom;\nvarying vec2 vRecess;')
+        .replace('#include <map_fragment>', `
+          vec2 pane = vRoom.xy + vRecess;
+          vec2 border = min(pane, 1.0 - pane);
+          float inside = min(border.x, border.y);
+          vec4 glazing = texture2D(map, vMapUv + vRecess);
+          // Shadow the inner jambs and head. Keep the sill lighter.
+          if (inside < 0.0) {
+            vec3 reveal = border.x < border.y ? vec3(.19,.084,.043)
+              : (pane.y > 1.0 ? vec3(.085,.045,.025) : vec3(.38,.30,.21));
+            float t = clamp(-inside / max(.001, max(abs(vRecess.x), abs(vRecess.y))), 0., 1.);
+            glazing.rgb = reveal * mix(.4, 1., t);
+          }
+          diffuseColor *= glazing;`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-\ttotalEmissiveRadiance += vec3(1.0, 0.4, 0.1) * ${WINDOW_GLOW.toFixed(1)} * vLight;`);
+          // Cool glass only. Keep the dark lead and warm painted frames opaque.
+          float glass = smoothstep(0.012, 0.038, diffuseColor.g)
+                      * smoothstep(0.0, 0.009, diffuseColor.b - diffuseColor.r);
+          vec3 eye = normalize(vViewPosition);
+          vec3 ray = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
+          float grazing = pow(1.0 - clamp(dot(eye, normal), 0.0, 1.0), 4.0);
+          float sky = smoothstep(-0.25, 0.32, ray.y + diffuseColor.g - 0.07);
+          vec3 reflection = mix(vec3(0.08,0.07,0.05), vec3(0.53,0.72,0.87), sky);
+          totalEmissiveRadiance += glass * reflection * (0.055 + grazing * 0.38) * uDaylight;
+
+          // A weak lamp behind the glass, with some rooms left dark.
+          float id = vRoom.z;
+          // A few drawn linen curtains behind the lower panes.
+          float edge = border.x;
+          float linen = step(0.65, fract(id * 6.1)) * (1.0 - smoothstep(0.1, 0.22, edge))
+                      * (1.0 - smoothstep(0.5, 0.61, pane.y));
+          totalEmissiveRadiance += glass * linen * vec3(0.17,0.14,0.11) * uDaylight;
+          vec2 lamp = vec2(0.18 + 0.64 * fract(id * 17.3), 0.16 + 0.33 * fract(id * 9.7));
+          vec2 delta = (pane - lamp) * vec2(1.0, 1.27);
+          float falloff = 0.055 + exp(-7.5 * dot(delta, delta));
+          float level = smoothstep(0.22, 0.93, id) * vRoom.w * (1.0 - 0.65 * linen);
+          totalEmissiveRadiance += glass * vec3(0.38, 0.137, 0.037) * level * falloff;`);
     };
-    material.customProgramCacheKey = () => 'window-glow';
+    material.customProgramCacheKey = () => front ? 'window-front' : 'window-cross';
   }
 
   function setWindowLights(hour) {
@@ -959,6 +1072,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     clock += dt;
     const { from, speed } = normWind(world.model?.wind);
     if (sky) {
+      daylight.value = sky.light;
       smokeTint.lerpColors(SMOKE_NIGHT, SMOKE_DAY, sky.light);
       if (lastHour === null || Math.abs(sky.hour - lastHour) > 0.004) {   // about every 15 game seconds
         setWindowLights(sky.hour);
@@ -983,7 +1097,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     const k = new Set(kinds);
     const t0 = performance.now();
     if (k.has('canals') || k.has('rivers')) buildLand();
-    if (k.has('roads') || k.has('canals') || k.has('rivers')) buildRoads();
+    if (k.has('roads') || k.has('rows') || k.has('canals') || k.has('rivers')) buildRoads();
     if (k.has('bridges')) buildBridges();
     if (k.has('landmarks') || k.has('walls')) buildLandmarks();
     if (k.has('gardens') || k.has('canals') || k.has('rivers')) buildGardens();   // water cuts gardens
