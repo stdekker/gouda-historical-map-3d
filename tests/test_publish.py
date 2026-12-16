@@ -65,3 +65,26 @@ class ViewerCacheTest(unittest.TestCase):
             self.assertEqual(entry, publish.versioned_url(out, 'src/main.js'))
             self.assertEqual([key for key in before if before[key] != after[key]],
                              ['./src/scene/build.js'])
+
+    def test_changed_model_gets_a_new_url(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+
+            def stamps():
+                text = (out / 'src/scene/downloads.js').read_text()
+                return json.loads(text.split('const VERSIONS = ')[1].split(';')[0])
+
+            publish.build(out)
+            before = stamps()
+            self.assertEqual(before['church'], '?v=' + publish.digest(out, 'public/assets/church.glb'))
+            copy = publish.shutil.copy2
+
+            def changed_copy(source, target):
+                copy(source, target)
+                if target.name == 'church.glb':
+                    target.write_bytes(target.read_bytes() + b'\0')
+
+            with patch.object(publish.shutil, 'copy2', changed_copy):
+                publish.build(out)
+            after = stamps()
+            self.assertEqual([name for name in before if before[name] != after[name]], ['church'])

@@ -24,9 +24,12 @@ def publish_target():
     return target
 
 
+def digest(out, path):
+    return hashlib.sha256((out / path).read_bytes()).hexdigest()[:16]
+
+
 def versioned_url(out, path):
-    digest = hashlib.sha256((out / path).read_bytes()).hexdigest()[:16]
-    return f'./{path}?v={digest}'
+    return f'./{path}?v={digest(out, path)}'
 
 
 def build(out, *, local=False):
@@ -58,6 +61,12 @@ def build(out, *, local=False):
         if text.count(f"'{path}'") != 1:
             raise ValueError(f'Expected one request for {path} in {downloads.name}')
         text = text.replace(f"'{path}'", f"'{versioned_url(out, path)}'")
+    # Stamp every model URL too, so a changed model is never served from a stale cache.
+    if text.count('const VERSIONS = {};') != 1:
+        raise ValueError(f'Expected one empty VERSIONS in {downloads.name}')
+    stamps = {glb.stem: f'?v={digest(out, glb.relative_to(out))}'
+              for glb in sorted((out / 'public/assets').glob('*.glb'))}
+    text = text.replace('const VERSIONS = {};', f'const VERSIONS = {json.dumps(stamps)};')
     downloads.write_text(text)
 
     html = (ROOT / 'index.html').read_text()

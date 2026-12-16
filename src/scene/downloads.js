@@ -7,6 +7,10 @@ export const ASSETS = 'public/assets/';
 // Every model main.js loads at startup. A missing name only loads later.
 const MODELS = ['house_a', 'house_b', 'house_c', 'church', 'townhall', 'gasthuis', 'gate', 'tower',
   'windmill', 'ship', 'boat', 'tree', 'linde_a', 'linde_b', 'linde_c', 'wall_segment', 'bridge'];
+// publish.py fills in a stamp per model ('?v=' and a content hash), so a changed
+// model gets a new URL and browsers can keep the others cached.
+const VERSIONS = {};
+const modelURL = (name) => `${ASSETS}${name}.glb${VERSIONS[name] || ''}`;
 
 /**
  * The response, or null when the server has no such file. Network errors reject.
@@ -22,7 +26,7 @@ const early = new Map([
   ['map', request('public/textures/map.jpg')],
   ['scene', request('public/data/scene.json', 'no-store')],
   ['terrain', request('public/data/terrain.json', 'no-store')],
-  ...MODELS.map((name) => [name, request(`${ASSETS}${name}.glb`)]),
+  ...MODELS.map((name) => [name, request(modelURL(name))]),
 ]);
 // Errors surface when main.js takes the file, not as unhandled rejections now.
 for (const pending of early.values()) pending.catch(() => {});
@@ -31,5 +35,5 @@ for (const pending of early.values()) pending.catch(() => {});
 export function take(name) {
   const pending = early.get(name);
   early.delete(name);
-  return pending || request(`${ASSETS}${name}.glb`);
+  return pending || request(modelURL(name));
 }
