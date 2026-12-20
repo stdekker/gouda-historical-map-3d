@@ -4,6 +4,7 @@ import { dressWindow } from './windows.js';
 import { facadeShadows, instanceCells, selectInstances, splitTrees, NEIGHBOURHOOD, STREET } from './visibility.js';
 import { ageFacade, streetJoinery } from './street.js';
 import { textureTree } from './streetTrees.js';
+import { occlude } from './occlusion.js';
 
 const TINTED = new Set(['wall', 'roof', 'shutter_green', 'shutter_red', 'door_green', 'timber', 'oak']);
 
@@ -67,6 +68,9 @@ export function createInstancer(assets) {
             }
           }
         }
+        // After the facade and window hooks, so they chain. Glass keeps its own shader.
+        if (HOUSES[name] && material.name !== 'window') occlude(material, HOUSES[name][2]);
+        else if (name === 'wall_segment' || name === 'tower') occlude(material);
         parts.push({ geometry, material });
       });
       if (HOUSES[name]) {
