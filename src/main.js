@@ -12,6 +12,7 @@ import { createBirds } from './scene/birds.js';
 import { bindRealism } from './scene/realism.js';
 import { DAY_SECONDS, clockText } from './scene/sun.js';
 import { ASSETS, take } from './scene/downloads.js';
+import { useBakedOcclusion } from './scene/occlusion.js';
 
 const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat'];
 
@@ -22,7 +23,7 @@ const gltfLoader = new GLTFLoader();
 const loadGLB = (name) => take(name)
   .then((res) => res.arrayBuffer())
   .then((data) => gltfLoader.parseAsync(data, ASSETS))
-  .then((g) => [name, g.scene]);
+  .then((g) => [name, useBakedOcclusion(g.scene)]);
 
 /** The historic map, decoded off the main thread before its upload. */
 async function loadMap() {

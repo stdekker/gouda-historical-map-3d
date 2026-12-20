@@ -287,7 +287,13 @@ resets the root location for export only. Run from the project root:
 ```
 
 Only changed GLBs are replaced in `public/assets/`. The combined scene is
-independent. Use `make_assets.py` only for generating initial models in a
+independent.
+
+Export also bakes ambient occlusion with Cycles into a JPEG on a separate UV set.
+It is stored as the glTF occlusion map, and the viewer applies it only to sky light
+and ambient light. Expect a few seconds per house and about two minutes for a full export.
+Trees and the detailed church, gasthuis and townhall are skipped (`NO_AO` in the script),
+because their many small faces leave texture islands too small to be useful. Use `make_assets.py` only for generating initial models in a
 separate directory, as it overwrites its outputs.
 
 The viewer and editor work without the original images. Git ignores `source/`.
