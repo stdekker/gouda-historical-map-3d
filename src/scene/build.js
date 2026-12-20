@@ -9,10 +9,11 @@
 import * as THREE from 'three';
 import polygonClipping from 'polygon-clipping';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { offsetPolyline, polylineCapsules, segmentsOf, rng, footprint, pointInPolygon } from './geometry.js';
+import { offsetPolyline, polylineCapsules, segmentsOf, rng, footprint, pointInPolygon, HOUSES } from './geometry.js';
 import { dressCity, projectSurface } from './materials.js';
 import { placeAll, placeTrees, towerAngle, towerYaw, wallOverlap } from './placement.js';
 import { createTreeCards } from './impostors.js';
+import { createNightGlow } from './nightGlow.js';
 import { addStreetTrees } from './streetTrees.js';
 import { createInstancer, trackInstances } from './instances.js';
 import { houseDetails, paint } from './houseDetails.js';
@@ -854,7 +855,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     windowSets = [];
     const byVariant = HOUSE_VARIANTS.map(() => []);
     const records = HOUSE_VARIANTS.map(() => []);
-    const bases = [], households = [];
+    const bases = [];
+    households = [];
     placement.houses.forEach(([x, z, rot, variant, hs, sx, sz, src], index) => {
       const rec = { index, x, z, rot, variant: HOUSE_VARIANTS[variant], hs, sx, sz, src };
       rec.seed = windowSeed(rec);
@@ -893,6 +895,12 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       if (owners) lightWindows(details.mesh);
       groups.houses.add(details.mesh);
     }
+    nightGlow = createNightGlow(households.map((rec, i) => {
+      const [depth, width, wall] = HOUSES[rec.variant];
+      const y = bases[i].elements[13];
+      return { x: rec.x, y, z: rec.z, rot: rec.rot, front: depth / 2 * rec.sx, width: width * rec.sz, height: wall * rec.hs };
+    }));
+    groups.houses.add(...nightGlow.meshes);
     lastHour = null;                     // new houses: set their window lights next frame
     smokeSources = smokeEmitters(byVariant, records);
     world.smoke = createSmoke(smokeSources);
@@ -977,6 +985,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   // The window glass of each house variant gets a per-instance brightness
   // (attribute aLight) that the material adds as a warm emissive glow.
   let windowSets = [];
+  let nightGlow = null, households = [];
   const daylight = { value: 1 };
   let lastHour = null;
   let smokeSources = [];
@@ -1074,6 +1083,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       for (let i = 0; i < records.length; i++) level.array[i] = windowLight(hour, records[i].seed);
       level.needsUpdate = true;
     }
+    nightGlow?.setLevels(households.map(rec => windowLight(hour, rec.seed)));
   }
 
   let clock = 0;
@@ -1088,6 +1098,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
     const { from, speed } = normWind(world.model?.wind);
     if (sky) {
       daylight.value = sky.light;
+      nightGlow?.setNight(1 - THREE.MathUtils.smoothstep(sky.light, 0.25, 0.75));
       towerClocks.update(sky.hour);
       smokeTint.lerpColors(SMOKE_NIGHT, SMOKE_DAY, sky.light);
       if (lastHour === null || Math.abs(sky.hour - lastHour) > 0.004) {   // about every 15 game seconds
