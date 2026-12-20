@@ -68,7 +68,10 @@ const statusEl = document.querySelector('.status');
 
 // ------------------------------------------------------------------ setup
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const gl = renderer.getContext();
+const info = gl.getExtension('WEBGL_debug_renderer_info');
+const quality = skyQuality(info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -99,11 +102,12 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
 sun.position.set(-700, 900, 500);
 sun.castShadow = true;
-const gl = renderer.getContext();
-const info = gl.getExtension('WEBGL_debug_renderer_info');
-const quality = skyQuality(info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
 sun.shadow.mapSize.setScalar(quality.shadowSize);
 Object.assign(sun.shadow.camera, { near: 100, far: 3000 });
+// Phones redraw the shadow map every other frame. The map and its matrix stay
+// a matched pair, so shadows stay put; only moving shadows update at half rate.
+renderer.shadowMap.autoUpdate = quality.shadowEvery === 1;
+let shadowFrame = 0;
 scene.add(sun, sun.target);
 
 const layers = {
@@ -393,6 +397,7 @@ await load().then(async (world) => {
     const reflect = layers.water.visible && updateRealism(dt);
     world.updateVisibility(camera, sun, reflect);
     renderer.info.reset();
+    if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = shadowFrame++ % quality.shadowEvery === 0;
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
   }
