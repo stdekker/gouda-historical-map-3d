@@ -77,7 +77,8 @@ export function createTreeCards(renderer) {
       geometry.boundingSphere = new THREE.Sphere(center, Math.SQRT2 * radius);
       for (let i = 0; i < 4; i++) geometry.attributes.normal.setXYZ(i, 0, 1, 0);
       const params = { map: atlas.texture, alphaTest: 0.45 };
-      const material = new THREE.MeshLambertMaterial(params);
+      // Standard, like the near trees, so the cards share their sky light.
+      const material = new THREE.MeshStandardMaterial({ ...params, roughness: 1 });
       material.shadowSide = THREE.DoubleSide;
       const depth = new THREE.MeshDepthMaterial({ ...params, depthPacking: THREE.RGBADepthPacking });
       material.onBeforeCompile = depth.onBeforeCompile = shader => orient(shader, center);

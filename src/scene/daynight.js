@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { skyAt, daylight, shadowExtent } from './sun.js';
 import { createClouds, skyFragment } from './sky.js';
+import { createEnvironment } from './environment.js';
 
 const DIST = 1600;                         // light distance from the target (shadow camera)
 // Clear sky, horizon haze and warm cloud light from colors_trees_water_sky.jpg.
@@ -15,6 +16,9 @@ const HEMI = { day: ['#e8eef2', '#8a7a5a', 1.3], night: ['#7096d3', '#344465', 0
 const SUN = { low: '#ffad66', high: '#fff1d6', strength: 2.4 };
 const MOON = { color: '#83acf5', strength: 0.25 };
 const EARTH = { day: '#a9966e', night: '#0e1524' };   // background below the horizon
+// Sky light from the environment map takes over this share of the daytime
+// hemisphere light; the rest stays, so tree cards and night keep their tone.
+const ENV = { share: 0.3, strength: 0.3, glow: 1.0 };
 
 const domeVertex = /* glsl */ `
   varying vec3 vDir;
@@ -28,8 +32,11 @@ const domeVertex = /* glsl */ `
 
 const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
-export function createDayNight({ scene, sun, hemi, world, quality }) {
+export function createDayNight({ scene, sun, hemi, world, quality, renderer }) {
   const clouds = createClouds(scene, world);
+  const environment = createEnvironment(renderer, scene);
+  scene.environmentIntensity = ENV.strength;
+  const glow = new THREE.Color();
   const c = {
     sky: [new THREE.Color(SKY.night), new THREE.Color(SKY.day), new THREE.Color(SKY.dusk)],
     horizon: new THREE.Color(SKY.haze).lerp(new THREE.Color(SKY.cream), 0.24),
@@ -114,7 +121,7 @@ export function createDayNight({ scene, sun, hemi, world, quality }) {
     u.rotation.value = rotation;
     const close = focusShadows(camera, target);
 
-    hemi.intensity = THREE.MathUtils.lerp(HEMI.night[2], HEMI.day[2], light);
+    hemi.intensity = THREE.MathUtils.lerp(HEMI.night[2], HEMI.day[2], light) * (1 - ENV.share * light);
     // Keep the street-level moonlight subdued beside the lit windows.
     sun.intensity *= 1 + close * THREE.MathUtils.lerp(0.15, 0.12, light);
     hemi.intensity *= 1 + close * THREE.MathUtils.lerp(0.25, -0.09, light);
@@ -122,11 +129,16 @@ export function createDayNight({ scene, sun, hemi, world, quality }) {
     hemi.groundColor.lerpColors(c.hemiGround[0], c.hemiGround[1], light);
 
     // sky: night -> day, with a warm glow while the sun is near the horizon
-    const glow = twilight * 0.6;
-    scene.background.lerpColors(c.sky[0], c.sky[1], light).lerp(c.sky[2], glow);
-    scene.fog.color.copy(scene.background).lerp(c.horizon, light * (1 - glow));
+    const dusk = twilight * 0.6;
+    scene.background.lerpColors(c.sky[0], c.sky[1], light).lerp(c.sky[2], dusk);
+    scene.fog.color.copy(scene.background).lerp(c.horizon, light * (1 - dusk));
     dome.material.uniforms.uSky.value.copy(scene.background);
     dome.material.uniforms.uEarth.value.lerpColors(c.earth[0], c.earth[1], light);
+    glow.copy(c.sun[0]).multiplyScalar(ENV.glow * twilight * smooth(-6, 0, el));
+    environment.update({
+      sky: scene.background, horizon: scene.fog.color, earth: dome.material.uniforms.uEarth.value,
+      glow, sun: u.solar.value,
+    }, dt);
     return { elevation: el, light };
   };
 }

@@ -355,7 +355,8 @@ window.gouda = app;     // handy from the browser console (and for automated che
 await load().then(async (world) => {
   app.world = world; // dev-only
   const updateRealism = bindRealism(renderer, world);
-  dayNight = createDayNight({ scene, sun, hemi, world, quality });
+  dayNight = createDayNight({ scene, sun, hemi, world, quality, renderer });
+  tickTime(0);   // lights, fog and sky light in place before the shaders compile
   const updateBirds = createBirds(layers.birds, world);
   // Count the reflection pass and main view together in the debug panel.
   renderer.info.autoReset = false;

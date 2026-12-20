@@ -1040,6 +1040,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
             glazing.rgb = reveal * mix(.4, 1., t);
           }
           diffuseColor *= glazing;`)
+        // The glass fakes its sky reflection below; skip the environment map.
+        .replace('#include <lights_fragment_maps>', '')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           // Cool glass only. Keep the dark lead and warm painted frames opaque.
           float glass = smoothstep(0.012, 0.038, diffuseColor.g)
