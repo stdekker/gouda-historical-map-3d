@@ -67,7 +67,7 @@ export function createBirds(layer, world) {
           if (top < flock.height - 4) continue;
           const dx = x - lm.pos[0], dz = z - lm.pos[1];
           const clearance = Math.hypot(dx, dz) - Math.hypot(width, depth) / 2;
-          // The church's 70 m spire stands 50 m west of its 28 m nave.
+          // The church's 68 m spire stands 50 m west of its 28 m nave.
           if (lm.asset === 'church') {
             const rot = lm.rot * Math.PI / 180;
             const tower = Math.hypot(dx + 50 * Math.cos(rot), dz + 50 * Math.sin(rot));

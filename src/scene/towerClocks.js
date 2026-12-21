@@ -4,8 +4,8 @@ import { clockMinutes } from './sun.js';
 // Asset-local metres. Yaw is measured from +Z towards +X. Use a single yaw
 // and offset 0 for a clock mounted directly at its specified centre.
 const towers = {
-  // Clear the church GLB's fixed hands, which extend 4.47 m from the axis.
-  church: { center: [-55.5, 46.3, 0], offset: 4.49, radius: 1.49, faces: [0, 90, 180, 270] },
+  // Clear the church GLB's blank dials, which extend 3.71 m from the axis.
+  church: { center: [-55.5, 41.85, 0], offset: 3.75, radius: 1.42, faces: [0, 90, 180, 270] },
 };
 
 const gold = '#f4cd70', ink = '#121b22';
