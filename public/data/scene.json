@@ -3017,13 +3017,6 @@
    "id": "bridge-24"
   },
   {
-   "pos": [109.29, 86.97],
-   "rot": 130,
-   "span": 15,
-   "width": 17,
-   "id": "bridge-25"
-  },
-  {
    "pos": [-589.4, -91.17],
    "rot": 0,
    "span": 42,
@@ -3286,6 +3279,15 @@
    "size": [68, 31, 25],
    "notes": "Reconstruction c. 1650. South tower and chapel frontage conjectural.",
    "id": "landmark-27"
+  },
+  {
+   "name": "Donkere Sluis",
+   "asset": "sluis",
+   "pos": [115.78, 92.42],
+   "rot": 40,
+   "size": [26, 18, 6],
+   "notes": "Reconstruction c. 1650: mitre gates. Crossing gates date from 1778. Gate position, framing and platforms conjectural.",
+   "id": "landmark-28"
   }
  ],
  "gardens": [

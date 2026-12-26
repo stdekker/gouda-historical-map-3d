@@ -18,7 +18,7 @@ import { addStreetTrees } from './streetTrees.js';
 import { createInstancer, trackInstances } from './instances.js';
 import { houseDetails, paint } from './houseDetails.js';
 import { STREET, NEIGHBOURHOOD } from './visibility.js';
-import { FLOATING, TREE_VARIANTS } from './model.js';
+import { FLOATING, TREE_VARIANTS, WATERSIDE } from './model.js';
 import { createTerrain, lowest, rectPoints } from './terrain.js';
 import { gardenPlots, PATTERNS, ringArea, ringBounds } from './gardens.js';
 import { createSmoke } from './smoke.js';
@@ -633,8 +633,8 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       if (lm.asset === 'tower') lm.rot = towerAngle(world.model.walls, lm.pos) * 180 / Math.PI;
       const asset = lm.asset && assets[lm.asset];
       const obj = asset ? asset.clone(true) : placeholder(lm);
-      const floating = FLOATING.has(lm.asset);
-      const y = floating ? 0 : lowest(terrain, rectPoints(lm.pos[0], lm.pos[1], rad(lm.rot), lm.size[0] / 2, lm.size[1] / 2));
+      const atWater = FLOATING.has(lm.asset) || WATERSIDE.has(lm.asset);
+      const y = atWater ? 0 : lowest(terrain, rectPoints(lm.pos[0], lm.pos[1], rad(lm.rot), lm.size[0] / 2, lm.size[1] / 2));
       obj.position.set(lm.pos[0], y, lm.pos[1]);
       // post mills face the wind rather than their stored rotation
       const angle = rad(lm.asset === 'windmill' ? faceWindRot(normWind(world.model.wind).from) : lm.rot);
@@ -651,7 +651,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
       if (!asset) {
         label(groups.landmarkLabels, `${lm.name} · placeholder`, lm.pos[0], y + lm.size[2] + 6, lm.pos[1], 'label label-placeholder');
       } else if (!UNLABELLED.has(lm.name)) {
-        label(groups.landmarkLabels, lm.name, lm.pos[0], y + (lm.asset === 'church' ? 80 : 40), lm.pos[1]);
+        label(groups.landmarkLabels, lm.name, lm.pos[0], y + ({ church: 80, sluis: 12 }[lm.asset] ?? 40), lm.pos[1]);
       }
     }
   }

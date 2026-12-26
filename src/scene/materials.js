@@ -40,12 +40,17 @@ export function projectSurface(geometry, kind, matrix = new THREE.Matrix4()) {
 }
 
 export function dressCity(assets, anisotropy) {
-  const brick = maps('brick',anisotropy), tile = maps('tile',anisotropy);
+  const brick = maps('brick',anisotropy), tile = maps('tile',anisotropy), cobble = maps('cobble',anisotropy);
   for (const root of Object.values(assets)) {
     root.updateMatrixWorld(true);
     root.traverse(obj => {
       if (!obj.isMesh) return;
       const m = obj.material;
+      if (m.name === 'cobble') {
+        projectSurface(obj.geometry,'cobble',obj.matrixWorld);
+        Object.assign(m,cobble);
+        return;
+      }
       const clay = ['roof','tile'].includes(m.name);
       if (!clay && !['brick','old brick','wall'].includes(m.name)) return;
       projectSurface(obj.geometry,clay ? 'tile' : 'brick',obj.matrixWorld);
@@ -58,5 +63,5 @@ export function dressCity(assets, anisotropy) {
       else m.color.multiply(new THREE.Color(1.2,1.8,2.4));
     });
   }
-  return maps('cobble',anisotropy);
+  return cobble;
 }

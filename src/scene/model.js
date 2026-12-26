@@ -47,7 +47,9 @@ const PREFIX = { walls: 'wall', canals: 'canal', rivers: 'river', roads: 'road',
 
 /** Landmark assets that float (no clearance zone, placed at water level). */
 export const FLOATING = new Set(['ship', 'boat']);
-const LANDMARK_HEIGHT = { church: 80, townhall: 40, gate: 26, tower: 20, windmill: 30, ship: 20, boat: 4 };
+/** Landmark assets built up from the water level (y = 0), but with a clearance zone. */
+export const WATERSIDE = new Set(['sluis']);
+const LANDMARK_HEIGHT = { church: 80, townhall: 40, gate: 26, tower: 20, windmill: 30, ship: 20, boat: 4, sluis: 6 };
 const FLOATING_SIZE = { ship: [26, 7, 20], boat: [8, 3, 3] };
 
 export function emptyScene() {

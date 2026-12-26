@@ -161,6 +161,7 @@ blender/
   canals.py                   blobby water -> straight, constant-width canals
   landmarks.py                hand-placed data (edit this to move things)
   make_assets.py              generates the initial models
+  make_sluis.py               generates the Donkere Sluis (also make_church, make_gasthuis, make_townhall)
   imgutil.py, crop.py         numpy image helpers; gridded debug crops
   assets/                     editable Blender files, one per model
   update_assets.py            exports saved models to public/assets/
@@ -250,11 +251,19 @@ Every house also keeps 2.5 m clear of all water.
 **Assets.** These are deliberately simple, in metres, with the origin at the base centre and the long axis on +X:
 - `house_a` (cobbler's shop), `house_b` (brick dwelling with a stepped gable), `house_c` (weaver's cottage): 100–330 triangles each. Only the `wall` and `roof` materials are tinted per house
 - `church` (St. Janskerk), `townhall` (Stadhuis), `gasthuis` (Catharina Gasthuis)
+- `sluis` (Donkere Sluis): see *Donkere Sluis* below
 - `gate`, `tower`, `wall_segment`
 - `windmill`: a post mill (standerdmolen) on a brick roundhouse, canvas sails at +X, stairs at -X. The sails hang under a node named `sails`, which the scene spins about its local X (the windshaft, tilted 8°)
 - `ship`, `boat`
 - `tree` (the gardens' fruit trees), `linde_a`, `linde_b`, `linde_c` (the scene's trees). The lindens' leaves use the materials `foliage` and `foliage_dark` (in the hollows and underneath), which the scene tints per tree; the trunk is `bark`. Their crowns stay near the 2.4 m radius the map analysis keeps free at scale 1.
 - `bridge`: an arched brick bridge, 12 m along X (a 10 m opening plus 1 m landings), 6 m wide, origin at quay level. The scene stretches it to the water width plus 2 m, and to the deck width.
+
+**Donkere Sluis.** `blender/make_sluis.py` builds the lock and its bridge, the Sluisbrug, as one model. Its origin is at water level and its street heights fit this spot only, so moving it leaves the banks uneven.
+- **Documented:** around 1600 mitre gates (puntdeuren) in masonry lock heads replaced the lift gate ([Sluizenmuseum](https://www.goudsvirtueelsluizenmuseum.nl/?page_id=112)). The Sluisbrug was a fixed masonry vault forming one whole with the lock ([Bruggenstichting](https://www.bruggenstichting.nl/images/bruggen2007/dec-Gouda.pdf)), it is named in an inspection of 1637, and Blaeu draws its arch. The present lock is 4.75 m wide ([Tijdschrift voor Waterstaatsgeschiedenis, 2000](https://www.jvdn.nl/Downloads/WG/2000/TWG2000_019-033.pdf)). A survey of 1742, before the lock was rebuilt, gives 15 Rijnland feet 1 inch, or 4.74 m, for the "Gemeenlandssluis in de Haven", which by its place in the list is this lock ([Bontenbal](http://gouda-historie.nl/wp-content/uploads/2013/02/Het-heemraadschap-Gouda-probeersel.pdf), appendix I).
+- **Bridge width (estimated):** 7.9 m along the canal, give or take half a metre. It is scaled from the [cadastral plan of 1811–1832](https://www.goudatijdmachine.nl/omeka/s/data/item/17762) (1:1250), where the lock opening measures 4.7–4.8 m as a check. That plan shows the vault as rebuilt in the 1770s. No width from around 1650 has been found, and the Bruggenstichting suspects the older bridge was too narrow for carts, so it may have been narrower. Blaeu's plan is not used for this.
+- **Estimated:** gate leaves of 2.61 × 2.80 × 0.20 m that turn 72.15°, worked with a boat hook.
+- **Conjectural:** the gates standing on the Haven side of the vault and pointing to the Haven, their framing and paddles, the working platforms and stairs, and the height of the vault.
+- **Crossing gates (kruisende deuren)** date from the 1778 rebuild by Jan and Arjan Blanken, so the 1650 model leaves them out. Add `--crossing` and another output path to build that version.
 
 Houses, trees and the wall are drawn as `InstancedMesh`. Wall and roof colours vary per instance, so the `wall` and `roof` material names matter, as do `foliage` and `foliage_dark` on the lindens.
 

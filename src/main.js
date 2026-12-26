@@ -14,7 +14,7 @@ import { DAY_SECONDS, clockText } from './scene/sun.js';
 import { ASSETS, take } from './scene/downloads.js';
 import { useBakedOcclusion } from './scene/occlusion.js';
 
-const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat'];
+const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat', 'sluis'];
 
 // ------------------------------------------------------------------ downloads
 // index.html started the downloads (scene/downloads.js) while this code was
@@ -225,6 +225,9 @@ function bindWind(world) {
 }
 
 // ------------------------------------------------------------------ places
+/** How far the camera stands off a landmark (m). */
+const viewDistance = (lm) => ({ church: 260, sluis: 65 }[lm.asset] ?? 160);
+
 function refreshPlaces(world) {
   const places = document.querySelector('.places');
   places.replaceChildren();
@@ -238,7 +241,7 @@ function refreshPlaces(world) {
     seen.add(lm.name);
     const btn = document.createElement('button');
     btn.textContent = lm.name;
-    btn.addEventListener('click', () => flyTo(lm.pos[0], lm.pos[1], lm.asset === 'church' ? 260 : 160));
+    btn.addEventListener('click', () => flyTo(lm.pos[0], lm.pos[1], viewDistance(lm)));
     places.append(btn);
   }
 }
@@ -318,7 +321,7 @@ function applyDeepLink(world) {
   const lm = world.model.landmarks.find((l) => l.name === hashName);
   const start = at
     ? { pos: [Number(at[1]), Number(at[2])], dist: Number(at[3] || 160) }
-    : lm && { pos: lm.pos, dist: lm.asset === 'church' ? 260 : 160 };
+    : lm && { pos: lm.pos, dist: viewDistance(lm) };
   if (!start) return;
   flyTo(start.pos[0], start.pos[1], start.dist);
   camera.position.copy(flight.toPos);
