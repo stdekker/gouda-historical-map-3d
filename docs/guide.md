@@ -192,6 +192,7 @@ src/
   editor/editor.js            the editor: tools, selection, properties, undo, save
   editor/handles.js           editor overlays and handles
   debug.js                    the debug view
+sources.html                  public page listing the historical sources per building
 tools/serve.py                static server + PUT /api/scene for the editor
 tests/*.test.mjs              node --test tests/*.test.mjs
 ```
@@ -288,7 +289,7 @@ Archaeology and dated documents come first, then Blaeu for the massing and roofs
 
 **Smalschepen.** `blender/make_ships.py` builds both ships on one hull, bow at +X, origin at water level. A smalschip was an inland trader built just narrow enough to pass through Gouda, so through the Donkere Sluis.
 - **Documented:** 60 Amsterdam feet long, 16 wide, 14 across the flat bottom and 7 deep, or 17.0 × 4.53 × 3.96 × 1.98 m (Witsen, 1671, p. 171). Van Yk (1697) names passing through Gouda as the only difference from a wijdschip. Both are quoted in [*Soorten tjalken*](https://ssrp.sites.kirra.nl/publicaties/bibliotheek/boeken-over-scheepstypes/nederlandse-jachten-binnenschepen-en-visschersvaartuigen/$80177/hoofdstuk-iii-soorten-tjalken), pp. 162–164.
-- **From period drawings:** three 17th-century Dutch views supplied for this model: an etching of a smalschip at anchor with a boat alongside, an etching of smalschepen in a breeze, and a drawing of shipping before a city. They give the sheer, the tall rudder, the arched hatches between side decks, the hood and chimney before the mast, the rubbing timbers on the bow, the leeboards and the sprit rig. The mast position and spar lengths are scaled from the first etching, taking its hull as 60 feet.
+- **From period drawings:** three 17th-century Dutch views supplied for this model: Reinier Nooms' etching [*Een Damsout, Een Smalschip*](https://www.rijksmuseum.nl/nl/collectie/object/RP-P-OB-20.531--93dc8606ef43d800f3a7350b435dc9ec), his [*Een Vriesche Kaegh, Een Gelderse Kaegh*](https://www.rijksmuseum.nl/nl/collectie/object/RP-P-OB-20.544--53e2770d4e760dd46aceec6b6c206863), and a drawing of shipping before a city. The ship at rest follows the Gelderse kaag, a related type, not a smalschip. They give the sheer, the tall rudder, the arched hatches between side decks, the hood and chimney before the mast, the rubbing timbers on the bow, the leeboards and the sprit rig. The mast position and spar lengths are scaled from that kaag, taking its hull as 60 feet.
 - **Estimated:** 0.95 m draught, bulwark heights, leeboard size, colours and deck fittings.
 - **Simplified:** the sails and flags keep one trim, with the sails filled to port, whatever the wind setting. There is no crew.
 
@@ -354,7 +355,7 @@ blender/run.sh blender/crop.py source/gouda_1650_blaeu.jpg .work/crop.jpg 3500 2
 ## Known limitations
 
 - Blaeu drew a bird's-eye view, not a true plan, so building positions are approximate. Infill houses follow the map's roofs, not real plots.
-- Landmark positions are estimated from crops by eye. Windmill placement in particular is worth checking. The city gates stand where Blaeu draws them, checked with an overlay on his map, not where they would fall on a modern survey.
+- Landmark positions are estimated from crops by eye. Windmill placement in particular is worth checking. The city gates follow Blaeu's map, not a modern survey. The Veerstalpoort, Tolhuispoort and Kleine IJsseltoren were adjusted by hand in the editor.
 - The water comes from Blaeu's map. It was checked against a separate top-down canal plan of Gouda. The singel, Gouwe, IJssel, the ring canal round the centre and the long harbours to the IJssel all match. Some of the plan's shorter canals, in the western quarter and around the church, are missing or only partly picked up.
 - The editor only knows the roads you draw; the rest of the street network is still just the map texture. Only 3 bridges are detected from the map, so most bridges have to be placed by hand.
 - The terrain is today's ground level (2006), not 1650's; the city has been raised and has settled since. It is matched to Blaeu's map through a handful of points, so local features can be off by tens of metres.

@@ -37,7 +37,7 @@ def build(out, *, local=False):
     source = ROOT / ('public/data/scene.local.json' if local else scene_path)
     if not source.is_file():
         raise SystemExit(f'Missing {source.name}. Save the scene before publishing.')
-    files = ['LICENSE', 'LICENSES/PolyForm-Noncommercial-1.0.0.txt', 'LICENSES/CC-BY-NC-SA-4.0.txt',
+    files = ['sources.html', 'LICENSE', 'LICENSES/PolyForm-Noncommercial-1.0.0.txt', 'LICENSES/CC-BY-NC-SA-4.0.txt',
              'LICENSES/Octicons.txt', 'src/style.css', 'public/textures/map.jpg',
              'public/data/layout.json', scene_path, 'public/data/terrain.json']
     for pattern in ('src/scene/*.js', 'public/assets/*.glb'):

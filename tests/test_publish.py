@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from tools import publish
 
@@ -13,7 +15,7 @@ class ViewerCacheTest(unittest.TestCase):
             root = Path(tmp)
             data = root / 'public/data'
             data.mkdir(parents=True)
-            for name in ('LICENSE', 'LICENSES', 'index.html', 'src', 'public/assets',
+            for name in ('LICENSE', 'LICENSES', 'index.html', 'sources.html', 'src', 'public/assets',
                          'public/textures', 'public/data/terrain.json', 'public/data/layout.json'):
                 (root / name).symlink_to(publish.ROOT / name)
             shared = data / 'scene.json'
@@ -88,3 +90,15 @@ class ViewerCacheTest(unittest.TestCase):
                 publish.build(out)
             after = stamps()
             self.assertEqual([name for name in before if before[name] != after[name]], ['church'])
+
+    def test_sources_page_is_published_and_its_links_work(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            publish.build(out)
+            page = (out / 'sources.html').read_text()
+            self.assertIn('href="sources.html"', (out / 'index.html').read_text())
+            names = {lm['name'] for lm in json.loads((out / 'public/data/scene.json').read_text())['landmarks']}
+            linked = [unquote(name) for name in re.findall(r'href="\./#([^"]+)"', page)]
+            self.assertTrue(linked)
+            self.assertLessEqual(set(linked), names)
+            self.assertLessEqual(set(re.findall(r'href="#([^"]+)"', page)), set(re.findall(r' id="([^"]+)"', page)))
