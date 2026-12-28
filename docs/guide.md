@@ -48,7 +48,7 @@ Click **Edit scene** in the panel, or open `index.html?edit`. A tool bar appears
 | Key | Tool | What it does |
 | --- | --- | --- |
 | V | Select | Click an item to select it and show its properties. |
-| W | Wall | Draw a city wall. Gaps open automatically at canals and rivers. Towers start with automatic spacing. |
+| W | Wall | Draw a city wall. Gaps open automatically at canals, rivers and the city gates. Towers start with automatic spacing. |
 | C | Canal | Draw a dug canal. The land, quays and water rebuild from it. |
 | R | Road | Draw a road. Houses and trees on it are removed; it only shows on land. |
 | H | House row | Draw a facade line. Houses fill it on the right of the drawing direction, gables facing the line. |
@@ -162,6 +162,8 @@ blender/
   landmarks.py                hand-placed data (edit this to move things)
   make_assets.py              generates the initial models
   make_sluis.py               generates the Donkere Sluis (also make_church, make_gasthuis, make_townhall)
+  make_ships.py               generates the two smalschepen, ship and boat
+  make_gates.py               generates the six city gates and the Kleine IJsseltoren
   imgutil.py, crop.py         numpy image helpers; gridded debug crops
   assets/                     editable Blender files, one per model
   update_assets.py            exports saved models to public/assets/
@@ -252,9 +254,10 @@ Every house also keeps 2.5 m clear of all water.
 - `house_a` (cobbler's shop), `house_b` (brick dwelling with a stepped gable), `house_c` (weaver's cottage): 100–330 triangles each. Only the `wall` and `roof` materials are tinted per house
 - `church` (St. Janskerk), `townhall` (Stadhuis), `gasthuis` (Catharina Gasthuis)
 - `sluis` (Donkere Sluis): see *Donkere Sluis* below
-- `gate`, `tower`, `wall_segment`
+- `gate_kleiweg`, `gate_tiendeweg`, `gate_potters`, `gate_dijk`, `gate_veerstal`, `gate_tolhuis`, `ijsseltoren`: see *City gates* below
+- `gate` (the generic gate, no longer on the shared map but still available to older saved maps), `tower`, `wall_segment`
 - `windmill`: a post mill (standerdmolen) on a brick roundhouse, canvas sails at +X, stairs at -X. The sails hang under a node named `sails`, which the scene spins about its local X (the windshaft, tilted 8°)
-- `ship`, `boat`
+- `ship`, `boat`: a smalschip under sail and one at rest, see *Smalschepen* below
 - `tree` (the gardens' fruit trees), `linde_a`, `linde_b`, `linde_c` (the scene's trees). The lindens' leaves use the materials `foliage` and `foliage_dark` (in the hollows and underneath), which the scene tints per tree; the trunk is `bark`. Their crowns stay near the 2.4 m radius the map analysis keeps free at scale 1.
 - `bridge`: an arched brick bridge, 12 m along X (a 10 m opening plus 1 m landings), 6 m wide, origin at quay level. The scene stretches it to the water width plus 2 m, and to the deck width.
 
@@ -264,6 +267,30 @@ Every house also keeps 2.5 m clear of all water.
 - **Estimated:** gate leaves of 2.61 × 2.80 × 0.20 m that turn 72.15°, worked with a boat hook.
 - **Conjectural:** the gates standing on the Haven side of the vault and pointing to the Haven, their framing and paddles, the working platforms and stairs, and the height of the vault.
 - **Crossing gates (kruisende deuren)** date from the 1778 rebuild by Jan and Arjan Blanken, so the 1650 model leaves them out. Add `--crossing` and another output path to build that version.
+
+**City gates.** `blender/make_gates.py` builds the gates as they may have looked around 1650. Run it with `blender/run.sh blender/make_gates.py blender/assets/ [--force] [name ...]`, then export the same names with `update_assets.py`. The origin is at street level, +X points out of the town, and the masonry goes 2.5 m deeper so no base floats beside the moat. The wall stops inside the masonry of a gate (`GATES` in `src/scene/model.js`), which keeps the passage open.
+
+Archaeology and dated documents come first, then Blaeu for the massing and roofs, then later prints for proportions and details. The main source is [Akkerman in Denslagen, *Gouda* (2001), pp. 83–97](https://www.dbnl.org/tekst/dens002goud01_01/dens002goud01_01_0010.php). The prints are at [oud-gouda.nl](https://www.oud-gouda.nl/stadspoorten/) and [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:City_gates_in_Gouda).
+- **Names and places:** from Blaeu's own legend, no. 66 Dijkspoort, 68 Veerstalpoort, 69 Tolhuispoort and 73 Tiendewegspoort. Blaeu draws the gates two to three times too large, so only their position and direction come from the map.
+- **Documented sizes:**
+  - Kleiwegspoort (1601): 12 × 9 m, towers 2.9 m, passage 3 m.
+  - Tiendewegspoort: 21 × 11 m overall, the outer part 10.5 × 10.5 × 16.8 m with a 4.5 m passage and towers 4.8–5 m wide and 21 m high.
+  - Potterspoort (1618): 15 × 8 m, measured in 1828 after its towers had gone.
+  - Dijkspoort (excavated in 1991): block 8.75 × 8 m, passage 3 m, two walls of 8 m, towers 3.9 m, round and stone-faced outside.
+  - Veerstalpoort (river front 1624): about 9 × 8 m, passage 3 m.
+  - Tolhuispoort (renewed 1623): 7 × 6 m.
+- **Sources that disagree:** two 5 m towers beside a 4.5 m passage do not fit within the 11 m given for the Tiendewegspoort. The model lets the towers project, 14.1 m overall, as Vetter's print suggests. A drawing of the Kleiwegspoort labelled 1612 shows a hipped roof and round towers; the model follows Blaeu's saddle roof with stepped gables.
+- **Assumed:** the source does not say whether the sizes of the Kleiwegspoort and Veerstalpoort include their towers. The model takes them as the block alone, so with the towers they measure 14 × 11 m and 9.2 × 10 m.
+- **Estimated:** nearly all heights, scaled from prints. The Dijkspoort is the firmest: its elevation of 1840, scaled to the excavated width, gives eaves at 8.6 m and the roof at 12.9 m, and its passage then measures 2.9 m.
+- **Conjectural:** window layout, colours, the backs of the gates, and the whole size of the Kleine IJsseltoren (5.5 m square, 14.5 m high), for which no measurements were found.
+- **Left out as later work:** the onion tops of the Tiendewegspoort, the columned front of the Dijkspoort (about 1738) and the hipped roof of the Kleiwegspoort. The small gates without a carriageway, such as the Doelenpoortje, are not modelled.
+- **Changed around the gates:** the singel was widened up to the Kleiwegspoort and given a bridge, the bridge at the Potterspoort was shortened to meet the drawbridge, a short wall joins the Tiendewegspoort to the north, the wall tower that would have stood inside that gate was removed, and three wall corners moved by 1.3 to 2.6 m to meet the masonry.
+
+**Smalschepen.** `blender/make_ships.py` builds both ships on one hull, bow at +X, origin at water level. A smalschip was an inland trader built just narrow enough to pass through Gouda, so through the Donkere Sluis.
+- **Documented:** 60 Amsterdam feet long, 16 wide, 14 across the flat bottom and 7 deep, or 17.0 × 4.53 × 3.96 × 1.98 m (Witsen, 1671, p. 171). Van Yk (1697) names passing through Gouda as the only difference from a wijdschip. Both are quoted in [*Soorten tjalken*](https://ssrp.sites.kirra.nl/publicaties/bibliotheek/boeken-over-scheepstypes/nederlandse-jachten-binnenschepen-en-visschersvaartuigen/$80177/hoofdstuk-iii-soorten-tjalken), pp. 162–164.
+- **From period drawings:** three 17th-century Dutch views supplied for this model: an etching of a smalschip at anchor with a boat alongside, an etching of smalschepen in a breeze, and a drawing of shipping before a city. They give the sheer, the tall rudder, the arched hatches between side decks, the hood and chimney before the mast, the rubbing timbers on the bow, the leeboards and the sprit rig. The mast position and spar lengths are scaled from the first etching, taking its hull as 60 feet.
+- **Estimated:** 0.95 m draught, bulwark heights, leeboard size, colours and deck fittings.
+- **Simplified:** the sails and flags keep one trim, with the sails filled to port, whatever the wind setting. There is no crew.
 
 Houses, trees and the wall are drawn as `InstancedMesh`. Wall and roof colours vary per instance, so the `wall` and `roof` material names matter, as do `foliage` and `foliage_dark` on the lindens.
 
@@ -327,7 +354,7 @@ blender/run.sh blender/crop.py source/gouda_1650_blaeu.jpg .work/crop.jpg 3500 2
 ## Known limitations
 
 - Blaeu drew a bird's-eye view, not a true plan, so building positions are approximate. Infill houses follow the map's roofs, not real plots.
-- Landmark positions are estimated from crops by eye. Gate and windmill placement in particular is worth checking.
+- Landmark positions are estimated from crops by eye. Windmill placement in particular is worth checking. The city gates stand where Blaeu draws them, checked with an overlay on his map, not where they would fall on a modern survey.
 - The water comes from Blaeu's map. It was checked against a separate top-down canal plan of Gouda. The singel, Gouwe, IJssel, the ring canal round the centre and the long harbours to the IJssel all match. Some of the plan's shorter canals, in the western quarter and around the church, are missing or only partly picked up.
 - The editor only knows the roads you draw; the rest of the street network is still just the map texture. Only 3 bridges are detected from the map, so most bridges have to be placed by hand.
 - The terrain is today's ground level (2006), not 1650's; the city has been raised and has settled since. It is matched to Blaeu's map through a handful of points, so local features can be off by tens of metres.

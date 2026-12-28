@@ -89,8 +89,12 @@ def unwrap_together(meshes):
     bpy.data.meshes.remove(merged)
 
 
-def bake_ao(name):
-    """Unwrap every mesh into one atlas, bake AO into it and hook it up for export."""
+def bake_ao(name, ground_level=0):
+    """Unwrap every mesh into one atlas, bake AO into it and hook it up for export.
+
+    ground_level is the height of the ground that shades the foot of the model:
+    lower it, with a custom property 'ao_ground' on the root, for a model standing in water.
+    """
     scene = bpy.context.scene
     view_layer = bpy.context.view_layer
     meshes = [o for o in scene.objects if o.type == 'MESH']
@@ -121,7 +125,8 @@ def bake_ao(name):
         nodes.active = tex                 # the bake writes into the active image node
 
     plane = bpy.data.meshes.new('ao_ground')
-    plane.from_pydata([(-300, -300, 0), (300, -300, 0), (300, 300, 0), (-300, 300, 0)], [], [(0, 1, 2, 3)])
+    z = ground_level
+    plane.from_pydata([(-300, -300, z), (300, -300, z), (300, 300, z), (-300, 300, z)], [], [(0, 1, 2, 3)])
     ground = bpy.data.objects.new('ao_ground', plane)
     scene.collection.objects.link(ground)
 
@@ -164,7 +169,7 @@ def export(source, target):
     if not any(obj.type == 'MESH' for obj in bpy.context.scene.objects):
         raise ValueError(f"No meshes in {source.name}")
     if source.stem not in NO_AO:
-        print(f"{source.stem}: baked {bake_ao(source.stem)} px ambient occlusion")
+        print(f"{source.stem}: baked {bake_ao(source.stem, root.get('ao_ground', 0))} px ambient occlusion")
     result = bpy.ops.export_scene.gltf(
         filepath=str(target), export_format='GLB', use_active_scene=True,
         export_apply=True, export_yup=True, export_animations=False,

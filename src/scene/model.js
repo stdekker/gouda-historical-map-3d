@@ -49,8 +49,19 @@ const PREFIX = { walls: 'wall', canals: 'canal', rivers: 'river', roads: 'road',
 export const FLOATING = new Set(['ship', 'boat']);
 /** Landmark assets built up from the water level (y = 0), but with a clearance zone. */
 export const WATERSIDE = new Set(['sluis']);
-const LANDMARK_HEIGHT = { church: 80, townhall: 40, gate: 26, tower: 20, windmill: 30, ship: 20, boat: 4, sluis: 6 };
-const FLOATING_SIZE = { ship: [26, 7, 20], boat: [8, 3, 3] };
+/** City gates: half the width of the masonry beside the road (m). The city wall opens there. */
+export const GATES = new Map([
+  ['gate_kleiweg', 4.5], ['gate_tiendeweg', 5.25], ['gate_potters', 4],
+  ['gate_dijk', 4.375], ['gate_veerstal', 4], ['gate_tolhuis', 3],
+]);
+/** Landmark assets with deep footings: they stand at the street level in their middle. */
+export const FOOTED = new Set([...GATES.keys(), 'ijsseltoren']);
+const LANDMARK_HEIGHT = {
+  church: 80, townhall: 40, gate: 26, tower: 20, windmill: 30, ship: 17, boat: 17, sluis: 6,
+  gate_kleiweg: 19, gate_tiendeweg: 22.5, gate_potters: 17.5, gate_dijk: 17.5, gate_veerstal: 16.5, gate_tolhuis: 10.5,
+  ijsseltoren: 14.5,
+};
+const FLOATING_SIZE = { ship: [17, 4.5, 17], boat: [17, 4.5, 17] };
 
 export function emptyScene() {
   return { version: VERSION, ...Object.fromEntries(KINDS.map((k) => [k, []])), wind: { ...WIND_DEFAULT } };

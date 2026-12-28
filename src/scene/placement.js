@@ -9,7 +9,7 @@
 import {
   Footprints, SegmentIndex, box, segmentBox, boxSamples, packRow, placeHouse, polylineLength, segmentsOf, pointInPolygon, nearestOnPolyline, distToSegment,
 } from './geometry.js';
-import { FLOATING, treeVariant } from './model.js';
+import { FLOATING, GATES, treeVariant } from './model.js';
 import { gardenPlots, ringBounds } from './gardens.js';
 
 export const WATER_MARGIN = 2.5;   // quay strip kept free of houses along all water (m)
@@ -42,9 +42,16 @@ export function landmarkBox(lm) {
 // The 2.2 m wall asset has a 3.2 m walk and overlaps its neighbours at joins.
 export const wallOverlap = wall => wall.thickness * 0.35;
 
-/** Split at water without changing the editable wall path. Bound each half-metre
- * slice by a circle including the walk and the overlap at either end. */
-export function dryWallSegments(wall, water) {
+/** The road through a city gate, where the wall stops. The wall ends half a metre
+ * inside the masonry on either side. Null for other landmarks. */
+export function gateOpening(lm) {
+  if (!GATES.has(lm.asset)) return null;
+  return box(lm.pos[0], lm.pos[1], rad(lm.rot), lm.size[0] / 2, GATES.get(lm.asset) - 0.5, `gate:${lm.id}`);
+}
+
+/** Split at water and city gates without changing the editable wall path. Bound each
+ * half-metre slice by a circle including the walk and the overlap at either end. */
+export function dryWallSegments(wall, water, openings = []) {
   const spans = [];
   for (const [ax, az, bx, bz] of segmentsOf(wall.points, wall.closed)) {
     const length = Math.hypot(bx - ax, bz - az);
@@ -54,7 +61,8 @@ export function dryWallSegments(wall, water) {
     const radius = Math.hypot(wall.thickness * 1.6 / 2.2, length / (2 * n) + wallOverlap(wall));
     let start = null;
     for (let i = 0; i <= n; i++) {
-      if (i < n && !water.contains(ax + dx * (i + 0.5), az + dz * (i + 0.5), radius)) {
+      const x = ax + dx * (i + 0.5), z = az + dz * (i + 0.5);
+      if (i < n && !water.contains(x, z, radius) && !openings.some((o) => inBox(o, x, z))) {
         if (start === null) start = i;
       } else if (start !== null) {
         spans.push([ax + dx * start, az + dz * start, ax + dx * i, az + dz * i]);
@@ -149,8 +157,9 @@ export function placeAll(scene, layout) {
   const towerAngles = [];
   const towerSites = new Map();
   const wallSpans = new Map();
+  const openings = scene.landmarks.map(gateOpening).filter(Boolean);
   for (const w of scene.walls) {
-    const spans = dryWallSegments(w, banks);
+    const spans = dryWallSegments(w, banks, openings);
     wallSpans.set(w.id, spans);
     for (const [ax, az, bx, bz] of spans) {
       fp.add(segmentBox(ax, az, bx, bz, w.thickness / 2 + 1.0, 0.5, `wall:${w.id}`));

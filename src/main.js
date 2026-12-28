@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createDebug } from './debug.js'; // dev-only
 import { createWorld, HOUSE_VARIANTS } from './scene/build.js';
-import { migrate, seedFromLayout, TREE_VARIANTS } from './scene/model.js';
+import { FOOTED, migrate, seedFromLayout, TREE_VARIANTS } from './scene/model.js';
 import { normWind, compass, beaufort } from './scene/wind.js';
 import { createDayNight } from './scene/daynight.js';
 import { skyQuality } from './scene/graphics.js';
@@ -14,7 +14,9 @@ import { DAY_SECONDS, clockText } from './scene/sun.js';
 import { ASSETS, take } from './scene/downloads.js';
 import { useBakedOcclusion } from './scene/occlusion.js';
 
-const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat', 'sluis'];
+const LANDMARK_ASSETS = ['church', 'townhall', 'gasthuis', 'gate', 'tower', 'windmill', 'ship', 'boat', 'sluis',
+  'gate_kleiweg', 'gate_tiendeweg', 'gate_potters', 'gate_dijk',
+  'gate_veerstal', 'gate_tolhuis', 'ijsseltoren'];
 
 // ------------------------------------------------------------------ downloads
 // index.html started the downloads (scene/downloads.js) while this code was
@@ -226,7 +228,7 @@ function bindWind(world) {
 
 // ------------------------------------------------------------------ places
 /** How far the camera stands off a landmark (m). */
-const viewDistance = (lm) => ({ church: 260, sluis: 65 }[lm.asset] ?? 160);
+const viewDistance = (lm) => ({ church: 260, sluis: 65 }[lm.asset] ?? (FOOTED.has(lm.asset) ? 85 : 160));
 
 function refreshPlaces(world) {
   const places = document.querySelector('.places');

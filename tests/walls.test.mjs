@@ -67,3 +67,17 @@ test('closed wall uses its closing edge for snapping and river gaps', () => {
   assert.equal(spans.length, 5);
   assert.ok(spans[3][3] > 5 && spans[4][1] < -5);
 });
+
+test('a city gate opens the wall for its road, and the wall ends inside the masonry', () => {
+  const { scene, wall } = fixture();
+  const gate = create(scene, 'landmarks', { name: 'Gate', asset: 'gate_kleiweg', pos: [0, -4], rot: -90, size: [14, 11, 19] });
+  const p = placeAll(scene, layout);
+  const spans = p.wallSpans.get(wall.id);
+  assert.equal(spans.length, 2);
+  // masonry 4.5 m either side of the road; the passage itself is 1.5 m either side
+  assert.ok(spans[0][2] > -4.5 && spans[0][2] < -3.5);
+  assert.ok(spans[1][0] < 4.5 && spans[1][0] > 3.5);
+  assert.ok(!p.fp.boxes.some(b => b.tag.startsWith('wall') && Math.abs(b.x) < 1.5 + b.hx));
+  gate.asset = 'church';
+  assert.deepEqual(placeAll(scene, layout).wallSpans.get(wall.id), [[-80, 0, 80, 0]]);
+});

@@ -27,7 +27,7 @@
     [471.74, -235.66],
     [468.23, -251.56],
     [445.5, -249.58],
-    [417.18, -244.57],
+    [417.09, -246.37],
     [426.64, -200.75],
     [438.5, -158.6],
     [448.32, -125.14],
@@ -42,8 +42,8 @@
     [521.1, 445.3],
     [443.36, 490.14],
     [405.72, 493.83],
-    [341.42, 545],
-    [331.13, 538.57],
+    [339.86, 542.92],
+    [331.91, 539.61],
     [274.49, 580.59],
     [211.35, 532.11],
     [150.27, 499.81],
@@ -74,7 +74,6 @@
     [129.13, -538.57],
     [238.13, -453.85],
     [334.19, -358.43],
-    [417.18, -244.57],
     [451.54, -111.9],
     [479.39, 3.07],
     [552.19, 316.15],
@@ -93,6 +92,18 @@
     [-538.55, -166.52],
     [-478.31, 338.54]
    ]
+  },
+  {
+   "points": [
+    [369.14, -317.92],
+    [416, -255.5]
+   ],
+   "closed": false,
+   "height": 7,
+   "thickness": 1,
+   "towerSpacing": 110,
+   "towers": [],
+   "id": "wall-2"
   }
  ],
  "canals": [
@@ -794,6 +805,14 @@
    ],
    "width": 30,
    "id": "canal-124"
+  },
+  {
+   "points": [
+    [-85.23, -628.5],
+    [-59.9, -634.4]
+   ],
+   "width": 8.4,
+   "id": "canal-125"
   }
  ],
  "rivers": [
@@ -3017,9 +3036,9 @@
    "id": "bridge-24"
   },
   {
-   "pos": [-589.4, -91.17],
+   "pos": [-591.75, -92.3],
    "rot": 0,
-   "span": 42,
+   "span": 37.3,
    "width": 6,
    "id": "bridge-26"
   },
@@ -3043,6 +3062,13 @@
    "rot": 14.3,
    "span": 8,
    "width": 6
+  },
+  {
+   "pos": [-76.7, -649.2],
+   "rot": -103,
+   "span": 33.5,
+   "width": 6,
+   "id": "bridge-33"
   }
  ],
  "landmarks": [
@@ -3065,48 +3091,48 @@
    "id": "landmark-2"
   },
   {
-   "name": "Kleiwegpoort",
-   "asset": "gate",
-   "pos": [-67.4, -616.09],
+   "name": "Kleiwegspoort",
+   "asset": "gate_kleiweg",
+   "pos": [-70.3, -621.6],
    "rot": -103,
-   "size": [24, 24, 26],
-   "notes": "",
+   "size": [14, 11, 19],
+   "notes": "Reconstruction c. 1650 of the gate of 1601. Roof after Blaeu. Heights estimated.",
    "id": "landmark-3"
   },
   {
    "name": "Potterspoort",
-   "asset": "gate",
-   "pos": [-560.03, -91.97],
+   "asset": "gate_potters",
+   "pos": [-560.2, -92],
    "rot": -179,
-   "size": [24, 24, 26],
-   "notes": "",
+   "size": [16.4, 9.6, 17.5],
+   "notes": "Reconstruction c. 1650 of the gate and prison of 1618. Heights estimated.",
    "id": "landmark-4"
   },
   {
-   "name": "Dijkspoort",
-   "asset": "gate",
-   "pos": [444.5, -256.24],
+   "name": "Tiendewegspoort",
+   "asset": "gate_tiendeweg",
+   "pos": [423, -251.3],
    "rot": -3,
-   "size": [24, 24, 26],
-   "notes": "",
+   "size": [21, 14.1, 22.5],
+   "notes": "Reconstruction c. 1650. Blaeu no. 73. City gatehouse heights estimated.",
    "id": "landmark-5"
   },
   {
-   "name": "Veerpoort",
-   "asset": "gate",
-   "pos": [271.9, 577.58],
-   "rot": 127,
-   "size": [24, 24, 26],
-   "notes": "",
+   "name": "Dijkspoort",
+   "asset": "gate_dijk",
+   "pos": [267.4, 581.9],
+   "rot": 140,
+   "size": [20, 11, 17.5],
+   "notes": "Reconstruction c. 1650, footings excavated in 1991. Blaeu no. 66. Tower heights estimated.",
    "id": "landmark-6"
   },
   {
-   "name": "Tolhuys poort",
-   "asset": "gate",
-   "pos": [441.64, 486.81],
-   "rot": 77,
-   "size": [24, 24, 26],
-   "notes": "",
+   "name": "Kleine IJsseltoren",
+   "asset": "ijsseltoren",
+   "pos": [442.5, 487.5],
+   "rot": -30,
+   "size": [5.5, 5.5, 14.5],
+   "notes": "After Blaeu. No dimensions known: size and height estimated.",
    "id": "landmark-7"
   },
   {
@@ -3288,6 +3314,24 @@
    "size": [26, 18, 6],
    "notes": "Reconstruction c. 1650: mitre gates. Crossing gates date from 1778. Gate position, framing and platforms conjectural.",
    "id": "landmark-28"
+  },
+  {
+   "name": "Veerstalpoort",
+   "asset": "gate_veerstal",
+   "pos": [336, 541.5],
+   "rot": 53,
+   "size": [9.2, 10, 16.5],
+   "notes": "Reconstruction c. 1650, river front of 1624. Blaeu no. 68. Heights estimated.",
+   "id": "landmark-29"
+  },
+  {
+   "name": "Tolhuispoort",
+   "asset": "gate_tolhuis",
+   "pos": [403, 494],
+   "rot": 53,
+   "size": [7, 6, 10.5],
+   "notes": "Reconstruction c. 1650 of the gate of 1623. Blaeu no. 69. Heights estimated.",
+   "id": "landmark-30"
   }
  ],
  "gardens": [

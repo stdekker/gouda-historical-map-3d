@@ -6,7 +6,9 @@
 export const ASSETS = 'public/assets/';
 // Every model main.js loads at startup. A missing name only loads later.
 const MODELS = ['house_a', 'house_b', 'house_c', 'church', 'townhall', 'gasthuis', 'gate', 'tower',
-  'windmill', 'ship', 'boat', 'sluis', 'tree', 'linde_a', 'linde_b', 'linde_c', 'wall_segment', 'bridge'];
+  'windmill', 'ship', 'boat', 'sluis', 'gate_kleiweg', 'gate_tiendeweg', 'gate_potters', 'gate_dijk',
+  'gate_veerstal', 'gate_tolhuis', 'ijsseltoren',
+  'tree', 'linde_a', 'linde_b', 'linde_c', 'wall_segment', 'bridge'];
 // publish.py fills in a stamp per model ('?v=' and a content hash), so a changed
 // model gets a new URL and browsers can keep the others cached.
 const VERSIONS = {};
