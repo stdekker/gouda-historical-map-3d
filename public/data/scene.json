@@ -3290,7 +3290,7 @@
    "name": "Veerstalpoort",
    "asset": "gate_veerstal",
    "pos": [349.39, 535.59],
-   "rot": -128,
+   "rot": 52,
    "size": [9.2, 10, 16.5],
    "notes": "Reconstruction c. 1650, river front of 1624. Blaeu no. 68. Heights estimated.",
    "id": "landmark-29"
