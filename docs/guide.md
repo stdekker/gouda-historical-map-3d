@@ -142,7 +142,7 @@ Tick **Debug** in the panel, or open `index.html?debug`. The setting is remember
 - **Ground** switches between the historic map, the colour classification (`textures/classes.png`: roofs red, gardens green, traced water pale blue, final straightened water blue) and the terrain heights (`textures/terrain.jpg`: the elevation map's legend colours over the map, with a contour line every 25 cm).
 - **Stats:** fps, draw calls, triangles, object counts, and the view centre in source pixels.
 
-**Terrain** and **Water** are separate toggles. **Terrain** hides the land, quays, surroundings and canal bed, so you can look at the placed models on their own. The historic map stays visible as a flat sheet over the whole frame, following the terrain height, unless **Historic map** is unticked too. **Water** hides only the water surface.
+**Terrain** hides the land, quays, surroundings, water and canal bed, so you can look at the placed models on their own. The historic map stays visible as a flat sheet over the whole frame, following the terrain height, unless **Historic map** is unticked too.
 
 The debug view follows the edited scene. Canal IDs, landmark footprints and house details come from the live model. The stats show how long the last rebuild took.
 

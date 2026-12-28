@@ -280,7 +280,7 @@ export function createWorld({ layers, assets, layout, mapTex, renderer, terrainD
   );
   water.position.set(gcx, 0, gcz);
   water.receiveShadow = true;
-  layers.water.add(water);
+  layers.terrain.add(water);
   world.water = water;
   const bed = new THREE.Mesh(
     new THREE.PlaneGeometry(gw, gd).rotateX(-Math.PI / 2),

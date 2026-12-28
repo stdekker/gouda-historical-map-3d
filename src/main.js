@@ -115,7 +115,6 @@ scene.add(sun, sun.target);
 
 const layers = {
   map: new THREE.Group(),
-  water: new THREE.Group(),
   houses: new THREE.Group(),
   landmarks: new THREE.Group(),
   walls: new THREE.Group(),
@@ -125,7 +124,7 @@ const layers = {
   birds: new THREE.Group(),
   gardens: new THREE.Group(),
   labels: new THREE.Group(),
-  terrain: new THREE.Group(),     // land, quays, surroundings, canal bed
+  terrain: new THREE.Group(),     // land, quays, surroundings, water, canal bed
 };
 Object.values(layers).forEach((g) => scene.add(g));
 
@@ -401,7 +400,7 @@ await load().then(async (world) => {
     const sky = tickTime(dt);
     world.update(dt, sky);
     updateBirds(dt, sky.hour, camera, controls.target);
-    const reflect = layers.water.visible && updateRealism(dt);
+    const reflect = layers.terrain.visible && updateRealism(dt);
     world.updateVisibility(camera, sun, reflect);
     renderer.info.reset();
     if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = shadowFrame++ % quality.shadowEvery === 0;
